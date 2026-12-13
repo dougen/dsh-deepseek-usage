@@ -98,6 +98,7 @@ Use a plugin version that matches your DSH:
 
 | DSH version | Plugin version to install |
 | --- | --- |
+| `0.3.x` (from `0.3.0-rc.1` on) | `0.23.0` or later |
 | `0.2.x` (from `0.2.0-rc.1` on) | `0.11.0` or later |
 | `0.1.x` (from `0.1.0-rc.6` on) | `0.10.x`, or `0.11.0` or later |
 

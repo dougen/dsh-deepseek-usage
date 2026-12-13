@@ -186,6 +186,24 @@ async function call(route, req) {
   return { status: res.statusCode, body: res.body ? JSON.parse(res.body) : undefined };
 }
 
+/**
+ * DSH 0.2.2-rc.2 起 WebServer 路由默认 auth: "required"：不显式声明，
+ * 无认证提供者的组合会 503、本机脚本会 401。四条路由都要自己写死 anonymous。
+ */
+test('每条路由都显式声明匿名准入', () => {
+  const { ctx, routes } = makeCtx();
+  apply(ctx);
+  assert.deepEqual([...routes.keys()].sort(), [
+    '/api/deepseek-usage',
+    '/api/deepseek-usage/accounts',
+    '/api/deepseek-usage/holidays',
+    '/api/deepseek-usage/token',
+  ]);
+  for (const [path, route] of routes) {
+    assert.equal(route.auth, 'anonymous', `${path} 必须显式声明 auth: anonymous`);
+  }
+});
+
 test('非 GET 方法被拒绝', async () => {
   const { ctx, routes } = makeCtx();
   apply(ctx);
