@@ -7,7 +7,7 @@
 
 English | [中文](README.zh.md)
 
-A **DeepSeek Harness (DSH)** sidebar plugin that shows, right in the DSH main window, how much money or quota is left on the account behind the currently selected model, and what that model costs right now — without leaving DSH. It supports ten providers.
+A **DeepSeek Harness (DSH)** sidebar plugin that shows, right in the DSH main window, how much money or quota is left on the account behind the currently selected model, and what that model costs right now — without leaving DSH. It supports the providers listed below.
 
 <img src="https://cdn.jsdelivr.net/npm/@dougen/dsh-deepseek-usage/screenshot.png" alt="The sidebar card: balance, current unit prices and the billing-window dot" width="520" />
 
@@ -39,6 +39,7 @@ The matching is by DSH provider id. An unlisted route can be mapped to one of th
 | `zai-coding-cn` | Z.ai Coding Plan (CN) | usage | `ZAI_CODING_CN_API_KEY` |
 | `zai-coding` | Z.ai Coding Plan | usage | `ZAI_CODING_API_KEY` / `ZAI_API_KEY` |
 | `openrouter` | OpenRouter | balance | `OPENROUTER_API_KEY` |
+| `ikuncode` | IKunCode relay | balance | `IKUNCODE_API_KEY` |
 | `mimo` | MiMo | balance | `MIMO_API_KEY` (`sk-`) |
 | `kimi-coding` | Kimi For Coding | usage | `KIMI_CODING_API_KEY` / `KIMI_API_KEY` |
 | `opencode` | OpenCode | usage | `OPENCODE_API_KEY` |
@@ -48,6 +49,12 @@ The matching is by DSH provider id. An unlisted route can be mapped to one of th
 | `mimo-token-plan` | MiMo Token Plan | usage | `MIMO_TOKEN_PLAN_API_KEY` (`tp-`) |
 | `anthropic` | Claude Code | OAuth token | `DSH_USAGE_CLAUDE_OAUTH_TOKEN` |
 | `openai-codex` (`chatgpt-codex` alias) | OpenAI Codex | OAuth token | `DSH_USAGE_CODEX_OAUTH_TOKEN`, optional `DSH_USAGE_CODEX_ACCOUNT_ID` |
+
+### IKunCode relay
+
+IKunCode is supported through an explicit relay adapter, not by guessing endpoints from arbitrary gateway names. A DSH route can use the built-in `ikuncode` provider id, or an unlisted route can be mapped to `ikuncode` in **Settings → DeepSeek Usage** (for example, a `relay` route derives `RELAY_API_KEY`). Credentials are sent only to the adapter's fixed HTTPS origin, with bounded responses, timeouts and redirects rejected.
+
+The balance is the relay account's available funds, not its token limits. When the same key also has recent, unambiguous pricing evidence for the selected model, the card shows uncached input, cached input and output unit prices. These rates are public rates for the last-used group, not a quote or a guarantee: account discounts and routing changes may differ, and the tooltip names that group. If the evidence is missing, stale or unsupported, balances still display and unit prices are omitted. Relay pricing never evaluates server-supplied expressions.
 
 ## Installation and usage
 

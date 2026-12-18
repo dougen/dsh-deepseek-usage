@@ -944,6 +944,28 @@ test('峰谷切换的悬浮说明：指到倒计时/指示灯上，讲清离峰�
   assert.deepEqual(folded, ['距离峰价还剩 21 分钟']);
 });
 
+test('relay price note stays attached to the unit price tooltip', async () => {
+  const note = 'Public rates for last-used group sample; account discounts and routing changes may differ.';
+  globalThis.fetch = async () => providerPriceResponse({
+    provider: { id: 'ikuncode', displayName: 'IKunCode', kind: 'balance', reason: null },
+    tier: {
+      input: 0.5, cacheRead: 0.025, output: 2.5, model: 'relay-test', known: true,
+      currency: 'USD', window: null, note,
+    },
+  });
+  const runtime = makeRuntime();
+  const Comp = loadClient(runtime, 'en');
+  renderCard(Comp, runtime);
+  await flush();
+
+  const titles = nodesOf(renderCard(Comp, runtime).out)
+    .filter((n) => n.props && typeof n.props.title === 'string')
+    .map((n) => n.props.title);
+  assert.equal(titles.length, 1);
+  assert.equal(titles[0].split('\n').length, 3);
+  assert.equal(titles[0].split('\n')[2], note);
+});
+
 test('非 DeepSeek provider 的按量计费模型：显示单价行，全天一价时不画指示灯', async () => {
   globalThis.fetch = async () => providerPriceResponse();
   const runtime = makeRuntime();

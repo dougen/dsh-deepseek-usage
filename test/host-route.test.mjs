@@ -1157,6 +1157,79 @@ test('非 DeepSeek provider 的按量计费模型：路由返回单价与计费�
   assert.equal(none.body.tier.known, false);
 });
 
+test('IKunCode relay adapter fills the existing balance and unit price contract', async () => {
+  resetFetch();
+  fetchRoutes = {
+    'api.ikuncode.cc': async (url) => {
+      if (String(url).endsWith('/api/usage/token/')) {
+        return Response.json({ code: true, data: { user_quota: { total_available: 1000000 } } });
+      }
+      if (String(url).endsWith('/api/status')) {
+        return Response.json({
+          success: true,
+          data: { quota_per_unit: 500000, quota_display_type: 'CNY', usd_exchange_rate: 1 },
+        });
+      }
+      if (String(url).endsWith('/api/log/token')) {
+        return Response.json({
+          success: true,
+          data: [{ type: 2, model_name: 'relay-test', group: 'sample', created_at: Math.floor(Date.now() / 1000) }],
+        });
+      }
+      return Response.json({
+        success: true,
+        group_ratio: { sample: 0.25 },
+        data: [{
+          model_name: 'relay-test', quota_type: 0, enable_groups: ['sample'],
+          billing_mode: 'tiered_expr', billing_expr: 'tier("base", p * 2 + cr * 0.1 + c * 10)',
+        }],
+      });
+    },
+  };
+  const { ctx, routes } = makeCtx({
+    provider: 'relay-custom',
+    model: 'relay-test',
+    refs: { RELAY_CUSTOM_API_KEY: 'synthetic-relay-host-key' },
+  });
+  apply(ctx, { providerAliases: [{ provider: 'relay-custom', capability: 'ikuncode', refs: [] }] });
+  const res = await call(routes.get('/api/deepseek-usage'), makeReq({ host: '127.0.0.1:64452' }));
+  assert.equal(res.body.provider.id, 'relay-custom');
+  assert.equal(res.body.provider.via, 'alias');
+  assert.equal(res.body.balance.total, 2);
+  assert.equal(res.body.tier.input, 0.5);
+  assert.equal(res.body.tier.cacheRead, 0.025);
+  assert.equal(res.body.tier.output, 2.5);
+  assert.equal(res.body.tier.known, true);
+  assert.equal(res.body.tier.window, null);
+  assert.match(res.body.tier.note, /last-used group sample/);
+  assert.deepEqual(res.body.errors, []);
+  assert.equal(JSON.stringify(res.body).includes('synthetic-relay-host-key'), false);
+});
+
+test('IKunCode price evidence failure leaves a successful balance intact', async () => {
+  resetFetch();
+  fetchRoutes = {
+    'api.ikuncode.cc': async (url) => {
+      if (String(url).endsWith('/api/usage/token/')) {
+        return Response.json({ code: true, data: { user_quota: { total_available: 1000000 } } });
+      }
+      return new Response('unavailable', { status: 503 });
+    },
+  };
+  const { ctx, routes } = makeCtx({
+    provider: 'relay-custom',
+    model: 'relay-test',
+    refs: { RELAY_CUSTOM_API_KEY: 'synthetic-relay-price-outage-key' },
+  });
+  apply(ctx, { providerAliases: [{ provider: 'relay-custom', capability: 'ikuncode', refs: [] }] });
+  const res = await call(routes.get('/api/deepseek-usage'), makeReq({ host: '127.0.0.1:64452' }));
+  assert.equal(res.status, 200);
+  assert.equal(res.body.balance.total, 2);
+  assert.equal(res.body.tier.known, false);
+  assert.equal(res.body.tier.note ?? null, null);
+  assert.deepEqual(res.body.errors, []);
+});
+
 // ---- provider 映射（第三方 provider 插件）---------------------------------
 
 const OPENCODE_USAGE = () => new Response(JSON.stringify({
