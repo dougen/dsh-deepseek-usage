@@ -64,13 +64,21 @@ dsh plugin --profile web add @dougen/dsh-deepseek-usage
 <details>
 <summary>使用 Claude Code / OpenAI Codex 订阅（OAuth）</summary>
 
-API Key 读不到这两种订阅——它们走 OAuth 令牌。当 DSH 检测到 Claude Code 或 OpenAI Codex（或有映射目标指向其中之一），**设置 → DeepSeek 用量** 的提供商映射下方会出现令牌填写框。把令牌粘贴进去，侧边栏卡片即可开始显示该订阅的余量：
+API Key 读不到这两种订阅——它们走 OAuth 令牌。
 
-- **Claude Code**——在已登录 Claude Code 的机器上，从 `~/.claude/.credentials.json` 复制 `claudeAiOauth.accessToken`（macOS 在钥匙串项 `Claude Code-credentials` 里）。`claude setup-token` 产生的令牌也能用。
-- **OpenAI Codex**——从 `~/.codex/auth.json` 复制 `tokens.access_token` 填进令牌框，`tokens.account_id` 填进账号 ID 框。
+- **OpenAI Codex**：安装并登录 `dsh-codex-subscription` 后，本插件会自动复用该插件当前激活账号的 OAuth 令牌、ChatGPT Account ID 和按账号代理，无需在设置里填写令牌。
+- **Claude Code**：在 DSH 凭据服务中配置 `DSH_USAGE_CLAUDE_OAUTH_TOKEN`；如需代理，在设置里填写代理地址。
 
-令牌经 DSH 的凭据服务保存在本机（`~/.dsh/.credentials.yaml`），任何响应、日志、页面元素都不会把它带出去；点**清除**按钮即可删除。
+### 网络受限时：为 OAuth 用量查询配置代理
+
+如果只想让某个订阅的查询走指定代理，在**设置 → DeepSeek 用量**对应提供商的代理卡片里填写**代理地址**（`http://` 或 `https://`，可以带 `user:pass@`）并保存。填写后该提供商的 OAuth 用量查询（包括 Claude 403 后读取限流头的兜底请求）固定走这个代理；代理无效或连不上会直接报错，不会回退直连或 DSH 全局代理。代理地址只保存在本机凭据服务里，界面与接口只显示脱敏后的地址。
+
+留空表示跟随 DSH 全局代理：DSH 宿主进程（包括桌面版）启动时读取 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` 与 `NO_PROXY`（小写同名优先），来源是启动环境与 `$DSH_HOME/.env`。只设置 Windows 系统代理不会让宿主 `fetch` 自动走代理；需要让查询走系统代理时，在本插件里显式填写代理地址。
+
+OpenAI Codex 在本插件没有填写令牌或代理时，会自动复用本机 `dsh-codex-subscription` 当前激活账号的登录令牌和按账号代理，无需重复填写；只有账号匹配（同一 access token 或 ChatGPT Account ID）时才会复用它的代理，读取失败或代理配置损坏时不会猜测出口。本插件自己保存的令牌和代理始终优先。
 </details>
+
+<br>
 
 <details>
 <summary>使用 Z.ai GLM Coding Plan 个人账号（国内 / 海外）</summary>
@@ -81,6 +89,8 @@ DSH 内置的 `zai-coding-cn` 路由就是智谱 BigModel 的个人 Coding Plan�
 - 海外 Z.ai 个人 Coding Plan 在 DSH 里没有同名内置路由：把自定义路由映射到 `zai-coding`（Key `ZAI_API_KEY`），读的是 `https://api.z.ai` 上的同一接口。
 - 卡片提示「当前 API Key 没有有效的 Coding Plan」时，说明这把 Key 是按量 Key，或者套餐未生效 / 已到期。
 </details>
+
+<br>
 
 <details>
 <summary>卸载</summary>

@@ -64,13 +64,21 @@ dsh plugin --profile web add @dougen/dsh-deepseek-usage
 <details>
 <summary>Using a Claude Code / OpenAI Codex subscription (OAuth)</summary>
 
-An API key cannot read these subscriptions — they share an OAuth token instead. When DSH detects Claude Code or OpenAI Codex (or a provider mapping targets one of them), a token field appears in **Settings → DeepSeek Usage**, under the provider mappings. Paste the token there and the sidebar card starts reporting that subscription's remaining quota:
+An API key cannot read these subscriptions — they share an OAuth token instead.
 
-- **Claude Code** — on a machine signed in to Claude Code, copy `claudeAiOauth.accessToken` from `~/.claude/.credentials.json` (on macOS: the `Claude Code-credentials` keychain item). A token minted by `claude setup-token` also works.
-- **OpenAI Codex** — copy `tokens.access_token` from `~/.codex/auth.json` into the token field, and `tokens.account_id` into the account ID field.
+- **OpenAI Codex**: with `dsh-codex-subscription` installed and signed in, this plugin automatically reuses the active account's OAuth token, ChatGPT Account ID and per-account proxy; there is no token field to fill in.
+- **Claude Code**: configure `DSH_USAGE_CLAUDE_OAUTH_TOKEN` in DSH's credential service; fill in a proxy URL in Settings when one is needed.
 
-Tokens are stored through DSH's credential service (`~/.dsh/.credentials.yaml`) and never leave this machine: no response, log line or page element carries one back. The **Clear** button removes them again.
+### Restricted networks: proxy for OAuth usage queries
+
+To route only one subscription's queries through a specific proxy, fill in and save the **proxy URL** (`http://` or `https://`, optionally with `user:pass@`) in that provider's proxy card under **Settings → DeepSeek Usage**. Once set, that provider's OAuth usage queries — including Claude's fallback request that reads rate-limit headers after a 403 — always use this proxy. An invalid or unreachable proxy produces an error and never falls back to a direct connection or DSH's global proxy. The proxy URL is stored in the local credential service; the UI and API only return a masked address.
+
+Leave the field blank to follow DSH's global proxy: the DSH host process (including Desktop) reads `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` and `NO_PROXY` (lowercase takes precedence) at startup from its launch environment and `$DSH_HOME/.env`. Windows system proxy settings alone do not apply to the host's `fetch`; enter the proxy URL in this plugin when its queries should use that proxy.
+
+When no token or proxy is filled in here for OpenAI Codex, the plugin reuses the active account's login token and per-account proxy from a locally installed `dsh-codex-subscription`. Its proxy is only reused when the accounts can be matched (same access token or ChatGPT Account ID); unreadable state or corrupt proxy configuration never guesses an egress. Tokens and proxies saved in this plugin always take precedence.
 </details>
+
+<br>
 
 <details>
 <summary>Using a Z.ai GLM Coding Plan personal account (China / international)</summary>
@@ -81,6 +89,8 @@ DSH's built-in `zai-coding-cn` route *is* Zhipu BigModel's personal Coding Plan 
 - The international Z.ai personal Coding Plan has no built-in DSH route with that id: alias your custom route to `zai-coding` (key `ZAI_API_KEY`); it reads the same endpoint on `https://api.z.ai`.
 - When the card says "This API key has no active Coding Plan", the key is a pay-as-you-go key or the plan is not active / has expired.
 </details>
+
+<br>
 
 <details>
 <summary>Uninstall</summary>

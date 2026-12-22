@@ -3,6 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { registerHooks } from 'node:module';
 import { Readable } from 'node:stream';
 
@@ -101,9 +104,12 @@ function makeCtx(options = {}) {
       },
       // 记录 API：DeepSeek 账号登录的 grant 走这里（options.grant 注入令牌）。
       readRecord: async (key) => {
+        const recordName = key && typeof key === "object" && "name" in key ? key.name : String(key);
+        if (recordName === "codex-subscription/accounts" && options.codexSubscription !== undefined) {
+          return options.codexSubscription;
+        }
         if (options.grant === undefined) return undefined;
-        const name = key && typeof key === "object" && "name" in key ? key.name : String(key);
-        if (name !== "deepseek-account-platform/default") return undefined;
+        if (recordName !== "deepseek-account-platform/default") return undefined;
         return { kind: "grant", payload: { token: options.grant } };
       },
       set: async () => {},
@@ -124,6 +130,9 @@ function makeCtx(options = {}) {
           listConfigurableProviders: () => (options.declared ?? []),
         };
       }
+      if (name === 'profileContext') {
+        return options.profileDir === undefined ? undefined : { dir: options.profileDir };
+      }
       return undefined;
     },
     effect(fn) {
@@ -141,6 +150,32 @@ function makeCtx(options = {}) {
   return { ctx, routes };
 }
 
+/** 复刻 dsh-codex-subscription v3.6.1 在 DSH 凭据服务里的账号 vault 记录。 */
+function codexVaultRecord({
+  id = 'local-a',
+  access = 'sub-access-token',
+  accountId = 'acct-sub',
+} = {}) {
+  return {
+    kind: 'grant',
+    payload: {
+      version: 1,
+      activeId: id,
+      accounts: [{
+        id,
+        label: 'Account 1',
+        credential: {
+          type: 'oauth',
+          access,
+          refresh: 'sub-refresh-token',
+          expires: Date.now() + 3_600_000,
+          ...(accountId === '' ? {} : { accountId }),
+        },
+      }],
+    },
+  };
+}
+
 /** 造一个最小的 req/res。 */
 function makeReq(headers = {}, url = '/api/deepseek-usage?lang=zh', method = 'GET') {
   return { headers, url, method };
@@ -153,14 +188,14 @@ function makeReq(headers = {}, url = '/api/deepseek-usage?lang=zh', method = 'GE
  *
  * `chunked` 模拟分块传输：不声明 Content-Length，正文分两块到达。
  */
-function makePost(payload, { chunked = false } = {}) {
+function makePost(payload, { chunked = false, path = '/api/deepseek-usage/token' } = {}) {
   const text = typeof payload === 'string' ? payload : JSON.stringify(payload);
   const body = Buffer.from(text, 'utf8');
   const half = Math.ceil(body.length / 2);
   const chunks = chunked ? [body.subarray(0, half), body.subarray(half)] : [body];
   const req = Readable.from(chunks, { objectMode: false });
   req.method = 'POST';
-  req.url = '/api/deepseek-usage/token';
+  req.url = path;
   req.headers = {
     host: '127.0.0.1:64452',
     'content-type': 'application/json',
@@ -197,6 +232,7 @@ test('每条路由都显式声明匿名准入', () => {
     '/api/deepseek-usage',
     '/api/deepseek-usage/accounts',
     '/api/deepseek-usage/holidays',
+    '/api/deepseek-usage/proxy',
     '/api/deepseek-usage/token',
   ]);
   for (const [path, route] of routes) {
@@ -821,15 +857,25 @@ test('/accounts：映射元数据与 OAuth 令牌状态，不查上游', async (
   assert.deepEqual(res.body.unmapped.map((item) => item.id), ['dsh-opencode-go']);
   assert.equal(res.body.unmapped[0].displayName, 'DSH OpenCode Go', '未识别路由用插件声明的名字');
 
-  // 检测到的 OAuth 路由只回"已填写 / 未填写"，令牌值永不出现在响应里。
-  assert.deepEqual(res.body.oauth, [{ id: 'anthropic', displayName: 'Claude Code', configured: true }]);
+  // OAuth 条目始终同时给出，令牌值永不出现在响应里。
+  assert.deepEqual(res.body.oauth, [{
+    id: 'anthropic',
+    displayName: 'Claude Code',
+    configured: true,
+    proxy: { configured: false, display: '' },
+  }, {
+    id: 'openai-codex',
+    displayName: 'OpenAI Codex',
+    configured: false,
+    proxy: { configured: false, display: '' },
+  }]);
   assert.ok(!JSON.stringify(res.body).includes('SECRET'), '响应里不得出现令牌');
   assert.ok(!JSON.stringify(res.body).includes('sk-ant-'), '响应里不得出现令牌');
 });
 
-test('/accounts：只在 DSH 里检测到 Claude / Codex 时列出令牌状态', async () => {
+test('/accounts：没有检测到 Claude / Codex 路由时也列出两个 OAuth 配置项', async () => {
   resetFetch();
-  // 没有任何一条路由 / 当前选中 —— 两个 OAuth 提供商都不出现。
+  // 没有任何一条 OAuth 路由 / 当前选中 —— 仍给出两个配置项，方便预填令牌与代理。
   const absent = makeCtx({
     provider: 'moonshotai',
     refs: { MOONSHOT_API_KEY: 'sk-oauth-detect-none' },
@@ -837,9 +883,10 @@ test('/accounts：只在 DSH 里检测到 Claude / Codex 时列出令牌状态',
   });
   apply(absent.ctx);
   const none = await call(absent.routes.get('/api/deepseek-usage/accounts'), makeReq({ host: '127.0.0.1:64452' }));
-  assert.deepEqual(none.body.oauth, []);
+  assert.deepEqual(none.body.oauth.map((item) => item.id), ['anthropic', 'openai-codex']);
+  assert.deepEqual(none.body.oauth.map((item) => item.configured), [false, false]);
 
-  // 注册了 anthropic 路由 —— 只列它，Codex 仍不出现。
+  // 注册了 anthropic 路由时同样两项都在。
   const partial = makeCtx({
     provider: 'moonshotai',
     refs: { MOONSHOT_API_KEY: 'sk-oauth-detect-partial' },
@@ -847,7 +894,7 @@ test('/accounts：只在 DSH 里检测到 Claude / Codex 时列出令牌状态',
   });
   apply(partial.ctx);
   const some = await call(partial.routes.get('/api/deepseek-usage/accounts'), makeReq({ host: '127.0.0.1:64452' }));
-  assert.deepEqual(some.body.oauth.map((item) => item.id), ['anthropic']);
+  assert.deepEqual(some.body.oauth.map((item) => item.id), ['anthropic', 'openai-codex']);
   assert.equal(some.body.oauth[0].configured, false);
 });
 
@@ -861,7 +908,17 @@ test('/accounts：映射到 OAuth 目标时也给出令牌状态', async () => {
   const res = await call(routes.get('/api/deepseek-usage/accounts'), makeReq({ host: '127.0.0.1:64452' }));
   assert.equal(res.status, 200);
   assert.equal(upstreamCalls.length, 0);
-  assert.deepEqual(res.body.oauth, [{ id: 'openai-codex', displayName: 'OpenAI Codex', configured: false }]);
+  assert.deepEqual(res.body.oauth, [{
+    id: 'anthropic',
+    displayName: 'Claude Code',
+    configured: false,
+    proxy: { configured: false, display: '' },
+  }, {
+    id: 'openai-codex',
+    displayName: 'OpenAI Codex',
+    configured: false,
+    proxy: { configured: false, display: '' },
+  }]);
   assert.deepEqual(res.body.unmapped, [], '映射后不再算未识别');
 });
 
@@ -875,7 +932,17 @@ test('/accounts：chatgpt-codex 路由按 Codex 能力给出令牌状态', async
   apply(ctx);
   const res = await call(routes.get('/api/deepseek-usage/accounts'), makeReq({ host: '127.0.0.1:64452' }));
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body.oauth, [{ id: 'openai-codex', displayName: 'OpenAI Codex', configured: true }]);
+  assert.deepEqual(res.body.oauth, [{
+    id: 'anthropic',
+    displayName: 'Claude Code',
+    configured: false,
+    proxy: { configured: false, display: '' },
+  }, {
+    id: 'openai-codex',
+    displayName: 'OpenAI Codex',
+    configured: true,
+    proxy: { configured: false, display: '' },
+  }]);
   assert.deepEqual(res.body.unmapped, [], '别名路由是内置支持的，不是未识别');
 });
 
@@ -951,7 +1018,17 @@ test('/token：写入后立即可查，清除后回到未填写', async () => {
 
   // 插件页的令牌状态跟着变，但响应里没有令牌本身。
   const page = await call(routes.get('/api/deepseek-usage/accounts'), makeReq({ host: '127.0.0.1:64452' }));
-  assert.deepEqual(page.body.oauth, [{ id: 'anthropic', displayName: 'Claude Code', configured: true }]);
+  assert.deepEqual(page.body.oauth, [{
+    id: 'anthropic',
+    displayName: 'Claude Code',
+    configured: true,
+    proxy: { configured: false, display: '' },
+  }, {
+    id: 'openai-codex',
+    displayName: 'OpenAI Codex',
+    configured: false,
+    proxy: { configured: false, display: '' },
+  }]);
   assert.ok(!JSON.stringify(page.body).includes('sk-ant-oat01-abc'));
 
   const cleared = await call(tokenRoute, makePost({ provider: 'anthropic', token: '' }));
@@ -973,6 +1050,213 @@ test('/token：只接受本机 POST 与白名单内的 provider', async () => {
   const badKey = await call(route, makePost({ provider: 'anthropic', token: 'sk-ant\nsecond-line' }));
   assert.equal(badKey.status, 400);
   assert.ok(!JSON.stringify(badKey.body).includes('sk-ant'), '拒绝响应里不得出现令牌');
+});
+
+test('/proxy：保存后只回传脱敏地址，清除时不动令牌', async () => {
+  resetFetch();
+  const stored = { DSH_USAGE_CLAUDE_OAUTH_TOKEN: 'sk-ant-oat01-existing' };
+  const { ctx, routes } = makeCtx({ provider: 'anthropic', refs: {} });
+  ctx.credentials.set = async (ref, value) => { stored[ref.name] = value; };
+  ctx.credentials.unset = async (ref) => { delete stored[ref.name]; };
+  ctx.credentials.resolve = async (ref) => (stored[ref.name] === undefined ? undefined : { value: stored[ref.name] });
+  apply(ctx);
+  const route = routes.get('/api/deepseek-usage/proxy');
+  const post = (body) => call(route, makePost(body, { path: '/api/deepseek-usage/proxy' }));
+
+  // 非本机 / 非 POST / 非 OAuth 提供商都不接受。
+  assert.equal((await call(route, makeReq({ host: 'evil.example' }, '/api/deepseek-usage/proxy', 'POST'))).status, 403);
+  assert.equal((await call(route, makeReq({ host: '127.0.0.1:64452' }, '/api/deepseek-usage/proxy'))).status, 405);
+  assert.equal((await post({ provider: 'workbuddy', proxy: 'http://127.0.0.1:7890' })).status, 400);
+  assert.equal((await post({ provider: 'anthropic' })).status, 400);
+
+  // 只接受 http(s) 代理，非法值不落库。
+  for (const bad of ['socks5://127.0.0.1:1080', 'http://127.0.0.1:7890/path', 'http://user:pw@127.0.0.1:7890/?x=1', 'http://127.0.0.1:7890\nfoo']) {
+    const invalid = await post({ provider: 'anthropic', proxy: bad });
+    assert.equal(invalid.status, 400, bad);
+    assert.equal(invalid.body.error, 'proxy');
+    assert.equal(stored.DSH_USAGE_CLAUDE_PROXY, undefined, '非法代理不得写入凭据');
+  }
+
+  const saved = await post({ provider: 'anthropic', proxy: 'alice:s3cret@127.0.0.1:7890' });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.configured, true);
+  assert.equal(saved.body.display, 'http://alice:****@127.0.0.1:7890');
+  assert.equal(stored.DSH_USAGE_CLAUDE_PROXY, 'http://alice:s3cret@127.0.0.1:7890/');
+  assert.ok(!JSON.stringify(saved.body).includes('s3cret'), '响应不得回传代理密码');
+
+  const page = await call(routes.get('/api/deepseek-usage/accounts'), makeReq({ host: '127.0.0.1:64452' }));
+  assert.deepEqual(page.body.oauth[0].proxy, {
+    configured: true,
+    display: 'http://alice:****@127.0.0.1:7890',
+  });
+  assert.ok(!JSON.stringify(page.body).includes('s3cret'), '插件页元数据不得回传代理密码');
+
+  const cleared = await post({ provider: 'anthropic', proxy: '' });
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.body.configured, false);
+  assert.equal(stored.DSH_USAGE_CLAUDE_PROXY, undefined);
+  assert.equal(stored.DSH_USAGE_CLAUDE_OAUTH_TOKEN, 'sk-ant-oat01-existing', '清除代理不得删除令牌');
+});
+
+test('OAuth 用量查询：代理无效或不可用时 fail-closed，不回退直连', async () => {
+  resetFetch();
+  // 一个收到 CONNECT 就回 502 的本机代理：模拟代理进程在但不通。
+  let connectAttempts = 0;
+  const proxyServer = http.createServer((req, res) => {
+    connectAttempts += 1;
+    res.writeHead(502, { 'content-type': 'text/plain' });
+    res.end();
+  });
+  proxyServer.on('connect', (req, socket) => {
+    connectAttempts += 1;
+    socket.write('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+    socket.destroy();
+  });
+  await new Promise((resolve) => proxyServer.listen(0, '127.0.0.1', resolve));
+  const { port } = proxyServer.address();
+  try {
+    const { ctx, routes } = makeCtx({
+      provider: 'openai-codex',
+      refs: {
+        DSH_USAGE_CODEX_OAUTH_TOKEN: 'codex-token',
+        DSH_USAGE_CODEX_ACCOUNT_ID: 'acct-123',
+        DSH_USAGE_CODEX_PROXY: `http://127.0.0.1:${port}`,
+      },
+    });
+    apply(ctx);
+    const res = await call(routes.get('/api/deepseek-usage'), makeReq({ host: '127.0.0.1:64452' }));
+    assert.equal(res.status, 200);
+    assert.equal(res.body.usage, null);
+    assert.deepEqual(res.body.errors, ['通过代理访问账户接口失败'], '代理失败不能被报成令牌失效或直连成功');
+    assert.equal(upstreamCalls.length, 0, '配置了代理就不得回退到宿主的 global fetch');
+    assert.ok(connectAttempts > 0, '请求应尝试经过配置的代理');
+  } finally {
+    await new Promise((resolve) => proxyServer.close(resolve));
+  }
+
+  // 代理配置本身非法：连代理请求都不发。
+  resetFetch();
+  const invalid = makeCtx({
+    provider: 'dsh-codex',
+    refs: { DSH_USAGE_CODEX_OAUTH_TOKEN: 'codex-token', DSH_USAGE_CODEX_PROXY: 'socks5://127.0.0.1:1080' },
+  });
+  apply(invalid.ctx, { providerAliases: [{ provider: 'dsh-codex', capability: 'openai-codex' }] });
+  const out = await call(invalid.routes.get('/api/deepseek-usage'), makeReq({ host: '127.0.0.1:64452' }));
+  assert.equal(out.body.provider.kind, 'oauth');
+  assert.equal(out.body.provider.via, 'alias');
+  assert.equal(out.body.usage, null);
+  assert.deepEqual(out.body.errors, ['代理配置无效，请检查代理地址']);
+  assert.equal(upstreamCalls.length, 0);
+});
+
+test('OpenAI Codex：本插件未填令牌时复用订阅插件当前账号', async () => {
+  resetFetch();
+  const seen = [];
+  fetchRoutes = {
+    'chatgpt.com/backend-api/wham/usage': (url, init) => {
+      seen.push(init.headers);
+      return new Response(JSON.stringify({
+        plan_type: 'plus',
+        rate_limit: {
+          primary_window: { used_percent: 12, limit_window_seconds: 18000 },
+          secondary_window: { used_percent: 34, limit_window_seconds: 604800 },
+        },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  };
+  const { ctx, routes } = makeCtx({
+    provider: 'openai-codex',
+    refs: {},
+    codexSubscription: codexVaultRecord({ access: 'sub-access-token', accountId: 'acct-sub' }),
+  });
+  apply(ctx);
+  const res = await call(routes.get('/api/deepseek-usage'), makeReq({ host: '127.0.0.1:64452' }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.errors, []);
+  assert.deepEqual(res.body.usage.windows.map((w) => w.key), ['5h', '7d']);
+  assert.equal(seen[0].Authorization, 'Bearer sub-access-token');
+  assert.equal(seen[0]['ChatGPT-Account-Id'], 'acct-sub');
+
+  const page = await call(routes.get('/api/deepseek-usage/accounts'), makeReq({ host: '127.0.0.1:64452' }));
+  const codex = page.body.oauth.find((item) => item.id === 'openai-codex');
+  assert.equal(codex.configured, true, '账号配置应显示已就绪');
+});
+
+test('OpenAI Codex：令牌匹配订阅插件账号时复用其按账号代理', async () => {
+  resetFetch();
+  let connectAttempts = 0;
+  const proxyServer = http.createServer((req, res) => {
+    connectAttempts += 1;
+    res.writeHead(502, { 'content-type': 'text/plain' });
+    res.end();
+  });
+  proxyServer.on('connect', (req, socket) => {
+    connectAttempts += 1;
+    socket.write('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+    socket.destroy();
+  });
+  await new Promise((resolve) => proxyServer.listen(0, '127.0.0.1', resolve));
+  const { port } = proxyServer.address();
+  const profileDir = mkdtempSync(join(tmpdir(), 'dsh-usage-codex-'));
+  try {
+    mkdirSync(join(profileDir, 'state', 'codex-subscription'), { recursive: true });
+    writeFileSync(join(profileDir, 'state', 'codex-subscription', 'account-proxies.json'), JSON.stringify({
+      version: 1,
+      accounts: { 'local-a': { primary: `http://127.0.0.1:${port}` } },
+    }));
+    const { ctx, routes } = makeCtx({
+      provider: 'openai-codex',
+      refs: { DSH_USAGE_CODEX_OAUTH_TOKEN: 'own-token', DSH_USAGE_CODEX_ACCOUNT_ID: 'acct-123' },
+      codexSubscription: codexVaultRecord({ access: 'different-access', accountId: 'acct-123' }),
+      profileDir,
+    });
+    apply(ctx);
+    const res = await call(routes.get('/api/deepseek-usage'), makeReq({ host: '127.0.0.1:64452' }));
+    assert.equal(res.status, 200);
+    assert.equal(res.body.usage, null);
+    assert.deepEqual(res.body.errors, ['通过代理访问账户接口失败']);
+    assert.equal(upstreamCalls.length, 0, '已有订阅代理时不得回退到宿主 global fetch');
+    assert.ok(connectAttempts > 0, '匹配到账号后应走它的代理');
+
+    const page = await call(routes.get('/api/deepseek-usage/accounts'), makeReq({ host: '127.0.0.1:64452' }));
+    const codex = page.body.oauth.find((item) => item.id === 'openai-codex');
+    assert.equal(codex.proxy.configured, true);
+    assert.equal(codex.proxy.display, `http://127.0.0.1:${port}`);
+  } finally {
+    await new Promise((resolve) => proxyServer.close(resolve));
+    rmSync(profileDir, { recursive: true, force: true });
+  }
+});
+
+test('OpenAI Codex：账号 ID 与订阅账号不一致时不借用订阅令牌和代理', async () => {
+  resetFetch();
+  const profileDir = mkdtempSync(join(tmpdir(), 'dsh-usage-codex-mismatch-'));
+  try {
+    mkdirSync(join(profileDir, 'state', 'codex-subscription'), { recursive: true });
+    writeFileSync(join(profileDir, 'state', 'codex-subscription', 'account-proxies.json'), JSON.stringify({
+      version: 1,
+      accounts: { 'local-a': { primary: 'http://127.0.0.1:9' } },
+    }));
+    const { ctx, routes } = makeCtx({
+      provider: 'openai-codex',
+      refs: { DSH_USAGE_CODEX_ACCOUNT_ID: 'acct-other' },
+      codexSubscription: codexVaultRecord({ access: 'sub-access-token', accountId: 'acct-sub' }),
+      profileDir,
+    });
+    apply(ctx);
+    const res = await call(routes.get('/api/deepseek-usage'), makeReq({ host: '127.0.0.1:64452' }));
+    assert.equal(res.status, 200);
+    assert.equal(res.body.usage, null);
+    assert.deepEqual(res.body.errors, ['尚未填写该提供商的 OAuth 令牌'], '账号不一致时不得借用订阅令牌');
+    assert.equal(upstreamCalls.length, 0);
+
+    const page = await call(routes.get('/api/deepseek-usage/accounts'), makeReq({ host: '127.0.0.1:64452' }));
+    const codex = page.body.oauth.find((item) => item.id === 'openai-codex');
+    assert.equal(codex.configured, false);
+    assert.deepEqual(codex.proxy, { configured: false, display: '' });
+  } finally {
+    rmSync(profileDir, { recursive: true, force: true });
+  }
 });
 
 // ---- /token 入站正文（issue #7）-------------------------------------------

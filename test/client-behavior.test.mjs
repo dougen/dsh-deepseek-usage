@@ -810,7 +810,7 @@ test('设置页：未检测到 OAuth 路由时不渲染令牌区', async () => {
   assert.ok(!textOf(out).includes('token.title'));
 });
 
-test('设置页：令牌卡渲染在映射保存按钮之后', async () => {
+test('设置页：OAuth 区只渲染代理配置，不提供令牌输入', async () => {
   const runtime = makeRuntime();
   const { render } = loadSettingsPage(runtime, { configForms: { get: () => configForm() } });
   globalThis.fetch = async () => ({
@@ -831,26 +831,30 @@ test('设置页：令牌卡渲染在映射保存按钮之后', async () => {
   const out = render();
   const nodes = nodesOf(out);
   const save = nodes.findIndex((n) => n.type === 'button' && (n.children ?? []).join('') === 'alias.save');
-  const firstTextarea = nodes.findIndex((n) => n.type === 'textarea');
-  assert.ok(save >= 0 && firstTextarea > save, '令牌区必须在映射编辑器之后');
-  assert.equal(nodes.filter((n) => n.type === 'textarea').length, 2, '每个检测到的 OAuth 提供商一个令牌框');
+  const firstProxyInput = nodes.findIndex((n) => n.type === 'input' && n.props.placeholder === 'token.proxyPlaceholder');
+  assert.ok(save >= 0 && firstProxyInput > save, 'OAuth 代理区必须在映射编辑器之后');
+  assert.equal(nodes.filter((n) => n.type === 'textarea').length, 0, '不应再有令牌输入框');
   assert.ok(textOf(out).includes('token.title'));
-  // Codex 多一个账号 ID 输入；Claude 没有。
-  const accountInputs = nodes.filter((n) => n.type === 'input' && n.props.placeholder === 'token.accountPlaceholder');
-  assert.equal(accountInputs.length, 1, '账号 ID 输入只对 openai-codex 出现');
+  const proxyInputs = nodes.filter((n) => n.type === 'input' && n.props.placeholder === 'token.proxyPlaceholder');
+  assert.equal(proxyInputs.length, 2, '两个 OAuth 提供商各一个代理输入框');
+  assert.ok(textOf(out).includes('token.notReady'));
+  assert.ok(textOf(out).includes('token.ready'));
+  assert.ok(!nodes.some((n) => n.type === 'button' && ((n.children ?? []).join('') === 'token.save' || (n.children ?? []).join('') === 'token.clear')));
 });
 
-test('设置页：令牌卡保存 POST /token，成功后刷新已填写状态', async () => {
+test('设置页：代理输入保存 POST /proxy，成功后显示脱敏地址并可清除', async () => {
   const runtime = makeRuntime();
   const { render } = loadSettingsPage(runtime, { configForms: { get: () => configForm() } });
   const posts = [];
-  let configured = false;
+  let proxy = { configured: false, display: '' };
   globalThis.fetch = async (url, init) => {
-    if (String(url).endsWith('/token')) {
+    if (String(url).endsWith('/proxy')) {
       const body = JSON.parse(init.body);
       posts.push(body);
-      configured = body.token !== '';
-      return { ok: true, status: 200, json: async () => ({ ok: true, configured }) };
+      proxy = body.proxy === ''
+        ? { configured: false, display: '' }
+        : { configured: true, display: 'http://alice:****@127.0.0.1:7890' };
+      return { ok: true, status: 200, json: async () => ({ ok: true, configured: proxy.configured, display: proxy.display }) };
     }
     return {
       ok: true,
@@ -859,25 +863,66 @@ test('设置页：令牌卡保存 POST /token，成功后刷新已填写状态',
         ok: true,
         aliasable: [],
         unmapped: [],
-        oauth: [{ id: 'anthropic', displayName: 'Claude Code', configured }],
+        oauth: [{ id: 'anthropic', displayName: 'Claude Code', configured: true, proxy }],
       }),
     };
   };
   render();
   await flush();
   let out = render();
-  assert.ok(textOf(out).includes('token.missing'));
+  assert.ok(textOf(out).includes('token.proxyMissing'), '未填写代理时给出跟随全局设置的提示');
 
-  nodesOf(out).find((n) => n.type === 'textarea').props.onChange({ target: { value: 'sk-ant-oat01-test' } });
+  const proxyInput = nodesOf(out).find((n) => n.type === 'input' && n.props.placeholder === 'token.proxyPlaceholder');
+  assert.ok(proxyInput, '每个 OAuth 提供商应有代理输入框');
+  assert.ok(!textOf(out).includes('s3cret'), '代理密码不回显到页面');
+  proxyInput.props.onChange({ target: { value: 'http://alice:s3cret@127.0.0.1:7890' } });
   out = render();
-  const save = nodesOf(out).find((n) => n.type === 'button' && (n.children ?? []).join('') === 'token.save');
-  assert.ok(save);
-  save.props.onClick();
+  nodesOf(out).find((n) => n.type === 'button' && (n.children ?? []).join('') === 'token.proxySave').props.onClick();
   await flush();
   out = render();
-  assert.deepEqual(posts, [{ provider: 'anthropic', token: 'sk-ant-oat01-test' }]);
-  assert.ok(textOf(out).includes('token.saved'));
-  assert.ok(textOf(out).includes('token.configured'), '保存成功后状态标签应刷新');
+  assert.deepEqual(posts[0], { provider: 'anthropic', proxy: 'http://alice:s3cret@127.0.0.1:7890' });
+  assert.ok(textOf(out).includes('token.proxySaved'));
+  assert.ok(textOf(out).includes('token.proxyConfigured'));
+  const text = textOf(out);
+  assert.ok(text.includes('http://alice:****@127.0.0.1:7890'), `应显示脱敏代理地址，实际 ${text}`);
+  assert.ok(!text.includes('s3cret'), '页面状态里不得出现代理密码');
+
+  nodesOf(out).find((n) => n.type === 'button' && (n.children ?? []).join('') === 'token.proxyClear').props.onClick();
+  await flush();
+  out = render();
+  assert.deepEqual(posts[1], { provider: 'anthropic', proxy: '' });
+  assert.ok(textOf(out).includes('token.proxyCleared'));
+  assert.ok(textOf(out).includes('token.proxyMissing'));
+});
+
+test('设置页：代理地址无效时显示专门提示', async () => {
+  const runtime = makeRuntime();
+  const { render } = loadSettingsPage(runtime, { configForms: { get: () => configForm() } });
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('/proxy')) {
+      return { ok: false, status: 400, json: async () => ({ ok: false, error: 'proxy' }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        aliasable: [],
+        unmapped: [],
+        oauth: [{ id: 'anthropic', displayName: 'Claude Code', configured: false, proxy: { configured: false, display: '' } }],
+      }),
+    };
+  };
+  render();
+  await flush();
+  let out = render();
+  const proxyInput = nodesOf(out).find((n) => n.type === 'input' && n.props.placeholder === 'token.proxyPlaceholder');
+  proxyInput.props.onChange({ target: { value: 'socks5://127.0.0.1:1080' } });
+  out = render();
+  nodesOf(out).find((n) => n.type === 'button' && (n.children ?? []).join('') === 'token.proxySave').props.onClick();
+  await flush();
+  out = render();
+  assert.ok(textOf(out).includes('token.proxyInvalid'), '非法代理应提示只支持 http(s)');
 });
 
 test('价格悬浮说明：整行命中，写清单位与三个档位，分两行', async () => {
