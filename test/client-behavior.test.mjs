@@ -870,7 +870,8 @@ test('设置页：代理输入保存 POST /proxy，成功后显示脱敏地址�
   render();
   await flush();
   let out = render();
-  assert.ok(textOf(out).includes('token.proxyMissing'), '未填写代理时给出跟随全局设置的提示');
+  assert.ok(!textOf(out).includes('token.intro'), '设置页不展示代理区说明段落');
+  assert.ok(!textOf(out).includes('token.proxyMissing'), '未填写代理时不展示状态标签');
 
   const proxyInput = nodesOf(out).find((n) => n.type === 'input' && n.props.placeholder === 'token.proxyPlaceholder');
   assert.ok(proxyInput, '每个 OAuth 提供商应有代理输入框');
@@ -892,7 +893,8 @@ test('设置页：代理输入保存 POST /proxy，成功后显示脱敏地址�
   out = render();
   assert.deepEqual(posts[1], { provider: 'anthropic', proxy: '' });
   assert.ok(textOf(out).includes('token.proxyCleared'));
-  assert.ok(textOf(out).includes('token.proxyMissing'));
+  assert.ok(!textOf(out).includes('token.proxyConfigured'), '清除代理后不再展示已填写状态');
+  assert.ok(!textOf(out).includes('token.proxyMissing'), '清除代理后不展示状态标签');
 });
 
 test('设置页：代理地址无效时显示专门提示', async () => {
