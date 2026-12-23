@@ -30,6 +30,9 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
       - name: Syntax-check every entry point
         run: |
           for file in lib/*.js; do
