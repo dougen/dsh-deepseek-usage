@@ -1,3 +1,4 @@
+
 {
   "name": "@dougen/dsh-deepseek-usage",
   "version": "0.24.0",
@@ -43,8 +44,8 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-credentials": "^0.1.0-rc.6 || ^0.2.0-rc.1 || ^0.2.1-rc.2 || ^0.3.0-rc.1",
-    "@deepseek-ai/dsh-host-webserver": "^0.1.0-rc.6 || ^0.2.0-rc.1 || ^0.2.1-rc.2 || ^0.3.0-rc.1",
+    "@deepseek-ai/dsh-credentials": "^0.1.0-rc.6 || ^0.2.0-rc.1 || ^0.2.1-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1",
+    "@deepseek-ai/dsh-host-webserver": "^0.1.0-rc.6 || ^0.2.0-rc.1 || ^0.2.1-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1",
     "@deepseek-ai/schemastery": "^3.18.0"
   },
   "keywords": [
