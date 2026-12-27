@@ -714,6 +714,24 @@ test('不可查的 provider：卡片给出「去映射」，点击直接打开�
   assert.deepEqual(opened, ['deepseek-usage'], '应跳到 DeepSeek 用量设置分区');
 });
 
+test('不可查的 provider：优先通过公开的设置导航服务打开设置页', async () => {
+  const opened = [];
+  const { usage } = makePendingFetch();
+  const runtime = makeRuntime();
+  const Comp = loadClient(runtime, 'zh', {
+    settingsNavigation: { open: ({ section }) => { opened.push(section); } },
+  });
+  renderCard(Comp, runtime);
+  usage()[0].resolve(unsupportedResponse());
+  await flush();
+
+  const out = renderCard(Comp, runtime).out;
+  const button = nodesOf(out).find((n) => n.type === 'button' && (n.children ?? []).join('') === '去映射');
+  assert.ok(button, `不支持时应有「去映射」按钮，实际 ${textOf(out)}`);
+  button.props.onClick({ stopPropagation() {} });
+  assert.deepEqual(opened, ['deepseek-usage'], '应通过 settingsNavigation.open({ section }) 打开设置分区');
+});
+
 test('不可查的 provider：没有设置外壳时不显示「去映射」', async () => {
   const { usage } = makePendingFetch();
   const runtime = makeRuntime();
