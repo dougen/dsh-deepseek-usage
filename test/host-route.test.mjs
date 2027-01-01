@@ -709,7 +709,7 @@ test('当前 provider 是 moonshotai 时返回 moonshot 余额，不是 DeepSeek
 test('订阅制 provider 返回最紧窗口的百分比，不返回余额', async () => {
   resetFetch();
   fetchRoutes = {
-    'opencode.ai/zen/go/v1/usage': new Response(JSON.stringify({
+    'opencode.ai/inference/go/v1/usage': new Response(JSON.stringify({
       usage: {
         rolling: { status: 'ok', percent: 4, resetsAt: '2026-08-13T16:00:00.000Z' },
         weekly: { status: 'ok', percent: 34 },
@@ -733,7 +733,7 @@ test('订阅制 provider 返回最紧窗口的百分比，不返回余额', asyn
 test('订阅制路由上的 DeepSeek 模型：仍返回峰谷时段，但 known=false 不显示单价', async () => {
   resetFetch();
   fetchRoutes = {
-    'opencode.ai/zen/go/v1/usage': new Response(JSON.stringify({
+    'opencode.ai/inference/go/v1/usage': new Response(JSON.stringify({
       usage: {
         rolling: { status: 'ok', percent: 12 },
         weekly: { status: 'ok', percent: 34 },
@@ -759,7 +759,7 @@ test('订阅制路由上的 DeepSeek 模型：仍返回峰谷时段，但 known=
 test('订阅制路由上的非 DeepSeek 模型：不虚构峰谷时段', async () => {
   resetFetch();
   fetchRoutes = {
-    'opencode.ai/zen/go/v1/usage': new Response(JSON.stringify({
+    'opencode.ai/inference/go/v1/usage': new Response(JSON.stringify({
       usage: { rolling: { status: 'ok', percent: 12 } },
     }), { status: 200, headers: { 'content-type': 'application/json' } }),
   };
@@ -1431,7 +1431,7 @@ test('非 DeepSeek provider 的按量计费模型：路由返回单价与计费�
   assert.equal(flat.body.peak, false);
 
   // 有分时段计费的 provider：返回当前区间与下一次切换时刻。
-  const gateway = makeCtx({ provider: 'openrouter', model: 'deepseek/deepseek-v4.1-flash-1017' });
+  const gateway = makeCtx({ provider: 'openrouter', model: 'deepseek/deepseek-v4.1-flash-1214' });
   apply(gateway.ctx);
   const windowed = await call(gateway.routes.get('/api/deepseek-usage'), makeReq({ host: '127.0.0.1:64452' }));
   assert.equal(windowed.body.tier.known, true);
@@ -1458,7 +1458,7 @@ const OPENCODE_USAGE = () => new Response(JSON.stringify({
 
 test('用户映射：第三方 provider 路由按映射的账户口径查询', async () => {
   resetFetch();
-  fetchRoutes = { 'opencode.ai/zen/go/v1/usage': OPENCODE_USAGE() };
+  fetchRoutes = { 'opencode.ai/inference/go/v1/usage': OPENCODE_USAGE() };
   const { ctx, routes } = makeCtx({
     provider: 'dsh-opencode-go',
     model: 'deepseek-v4.1-flash',
@@ -1477,7 +1477,7 @@ test('用户映射：第三方 provider 路由按映射的账户口径查询', a
   assert.equal(res.body.pricing.provider, 'dsh-opencode-go');
   assert.equal(res.body.pricing.capability, 'opencode-go');
   assert.ok(
-    upstreamCalls.some((url) => url.includes('opencode.ai/zen/go/v1/usage')),
+    upstreamCalls.some((url) => url.includes('opencode.ai/inference/go/v1/usage')),
     '应查询映射后的账户端点',
   );
 });
@@ -1624,7 +1624,7 @@ test('/accounts：已映射的路由不再列为未识别', async () => {
 
 test('volatile 配置就地更新后，下一次请求立即使用新映射（无需重启/重跑 apply）', async () => {
   resetFetch();
-  fetchRoutes = { 'opencode.ai/zen/go/v1/usage': OPENCODE_USAGE() };
+  fetchRoutes = { 'opencode.ai/inference/go/v1/usage': OPENCODE_USAGE() };
   // 复刻 cordis-plugin-loader 的 _commitVolatile：配置对象不变、引用里的值原地更新，
   // apply 不会重跑。解析器若在 apply 时拍快照，这里第二次请求仍会返回「不支持」。
   let value = [];

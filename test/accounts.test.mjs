@@ -71,7 +71,7 @@ test('provider 路由 id 别名归一：chatgpt-codex 走同一份 Codex 订阅�
 test('候选引用：派生引用在前，适配器原生环境名在后', () => {
   assert.deepEqual(candidateRefsOf('moonshotai'), ['MOONSHOTAI_API_KEY', 'MOONSHOT_API_KEY']);
   assert.deepEqual(candidateRefsOf('minimax-cn'), ['MINIMAX_CN_API_KEY', 'MINIMAX_API_KEY']);
-  assert.deepEqual(candidateRefsOf('zai'), ['ZAI_API_KEY', 'ZAI_CODING_CN_API_KEY']);
+  assert.deepEqual(candidateRefsOf('zai'), ['ZAI_API_KEY']);
   // 国内 Coding Plan 路由只认自己的 Key：按量 Key 读不到套餐。
   assert.deepEqual(candidateRefsOf('zai-coding-cn'), ['ZAI_CODING_CN_API_KEY']);
   assert.deepEqual(candidateRefsOf('zai-coding'), ['ZAI_CODING_API_KEY', 'ZAI_API_KEY']);
@@ -203,7 +203,7 @@ test('智谱余额：success false 是 shape，空 data 是 empty', () => {
   const ok = parseZaiBalance({ success: true, data: { balance: 42.5, availableBalance: 42.5 } });
   assert.equal(ok.ok, true);
   assert.equal(ok.balance.total, 42.5);
-  assert.equal(ok.balance.currency, 'CNY');
+  assert.equal(ok.balance.currency, null, '接口不带币种，由调用方按 host 补');
 
   assert.equal(parseZaiBalance({ success: false, msg: 'nope' }).code, 'shape');
   assert.equal(parseZaiBalance({ success: true, data: {} }).code, 'empty');
@@ -286,6 +286,21 @@ test('GLM Coding Plan 个人套餐额度：没套餐是 noPlan，其它失败信
 
   assert.equal(parseZaiCodingQuota({ code: 200, success: true, data: { level: 'lite', limits: [] } }).code, 'empty');
   assert.equal(parseZaiCodingQuota({ code: 200, data: { limits: [{ type: 'TIME_LIMIT', unit: 9, number: 1, percentage: 5 }] } }).code, 'empty');
+
+  // 部分响应不带 number：仍按 unit 归到 5h / 7d / mcp，不丢窗口。
+  const noNumber = parseZaiCodingQuota({
+    code: 200,
+    success: true,
+    data: {
+      limits: [
+        { type: 'TOKENS_LIMIT', unit: 3, percentage: 12 },
+        { type: 'TOKENS_LIMIT', unit: 6, percentage: 45 },
+        { type: 'TIME_LIMIT', unit: 5, percentage: 3 },
+      ],
+    },
+  });
+  assert.equal(noNumber.ok, true);
+  assert.deepEqual(noNumber.usage.windows.map((w) => w.key), ['5h', '7d', 'mcp']);
   // 没有 code 字段、也没说失败的信封按成功处理（与 ZCode 的判定一致）。
   assert.equal(parseZaiCodingQuota({ data: { limits: [{ type: 'TOKENS_LIMIT', unit: 3, number: 5, percentage: 7 }] } }).usage.windows[0].percent, 7);
 });
@@ -374,9 +389,9 @@ test('Kimi Coding 用量：300 分钟映射 5h，7 天映射 7d', () => {
   assert.equal(parseKimiCodingUsage({ usage: { limits: [{ window: { duration: 300 }, detail: {} }] } }).code, 'empty');
 });
 
-test('Kimi Coding 用量：真实字段（limit/used 计数、usages 比例池）也能凑出多窗口', () => {
-  // 社区实测形态：顶层 usage 给周额度计数，limits[] 给 5 小时窗口，
-  // usages.* 给比例池（used_ratio 0..1），其中包含月窗口。
+test('Kimi Coding 用量：现行字段（limit/used 计数、usages 比例池）忽略遗留的顶层周窗口', () => {
+  // 顶层 usage 是接口遗留的旧周窗口字段，官方已取消周限额，不能再画成 7d；
+  // limits[] 给 5 小时窗口，usages.* 给比例池（used_ratio 0..1），其中包含月窗口。
   const body = {
     usage: {
       limit: '1000',
@@ -395,7 +410,7 @@ test('Kimi Coding 用量：真实字段（limit/used 计数、usages 比例池�
   const out = parseKimiCodingUsage(body);
   assert.equal(out.ok, true);
   const byKey = Object.fromEntries(out.usage.windows.map((w) => [w.key, w]));
-  assert.equal(byKey['7d'].percent, 25, '周窗口由 used/limit 换算');
+  assert.equal(byKey['7d'], undefined, '顶层 usage 不再映射成 7d');
   assert.equal(byKey['5h'].percent, 50, '同 key 取更高的已用百分比（usages 的比例池）');
   assert.equal(byKey['30d'].percent, 80, '月窗口来自 limit_month_total');
   assert.equal(byKey['5h'].resetsAt, Date.parse('2026-10-28T18:00:00.000Z'));
@@ -405,6 +420,37 @@ test('Kimi Coding 用量：真实字段（limit/used 计数、usages 比例池�
   assert.equal(ratioOnly.ok, true);
   assert.deepEqual(ratioOnly.usage.windows.map((w) => w.key), ['5h']);
   assert.equal(ratioOnly.usage.windows[0].percent, 25);
+});
+
+test('Kimi Coding 用量：根级 limits 与取消周限额后的月总额度', () => {
+  // 2026-12-25 实测形态：limits 在根级；月总额度与代码份额明细同时返回，
+  // 只有 limit_month_total 是总限额，limit_month_code 不单独成窗口。
+  const out = parseKimiCodingUsage({
+    usage: { limit: '100', remaining: '100', resetTime: '2026-12-28T07:15:12.241333Z' },
+    limits: [
+      {
+        window: { duration: 300, timeUnit: 'TIME_UNIT_MINUTE' },
+        detail: { limit: '100', remaining: '100', resetTime: '2026-12-25T08:15:12.241333Z' },
+      },
+    ],
+    usages: {
+      limit_5h: { used_ratio: 0.0047, reset_time: '2026-12-25T08:15:10Z' },
+      limit_month_total: { used_ratio: 0.0753, reset_time: '2027-01-22T07:15:12Z' },
+      limit_month_code: { used_ratio: 0.9, reset_time: '2027-01-22T07:15:12Z' },
+    },
+  });
+  assert.equal(out.ok, true);
+  assert.deepEqual(out.usage.windows.map((w) => w.key), ['5h', '30d']);
+  const byKey = Object.fromEntries(out.usage.windows.map((w) => [w.key, w]));
+  assert.ok(Math.abs(byKey['5h'].percent - 0.47) < 1e-9, '5 小时窗口来自 used_ratio');
+  assert.equal(byKey['30d'].percent, 7.53, '月窗口只取 limit_month_total');
+  assert.equal(byKey['30d'].resetsAt, Date.parse('2027-01-22T07:15:12Z'));
+
+  // 只有旧版顶层 usage 的响应仍按旧口径给出周窗口（向后兼容）。
+  const legacy = parseKimiCodingUsage({ usage: { limit: '100', used: '25', resetTime: '2026-11-02T00:00:00.000Z' } });
+  assert.equal(legacy.ok, true);
+  assert.deepEqual(legacy.usage.windows.map((w) => w.key), ['7d']);
+  assert.equal(legacy.usage.windows[0].percent, 25);
 });
 
 test('Kimi Coding 用量：TIME_UNIT_* 枚举值正确映射成 5h/7d', () => {
@@ -429,7 +475,7 @@ test('OpenCode 用量：非 ok 状态的窗口被跳过', () => {
   const body = {
     usage: {
       rolling: { status: 'ok', percent: 12, resetsAt: '2026-08-13T16:00:00.000Z' },
-      weekly: { status: 'ok', percent: 34 },
+      weekly: { status: 'rate-limited', percent: 34, resetsAt: '2026-08-20T16:00:00.000Z' },
       monthly: { status: 'unsubscribed' },
     },
   };
@@ -437,11 +483,12 @@ test('OpenCode 用量：非 ok 状态的窗口被跳过', () => {
   assert.equal(out.ok, true);
   assert.deepEqual(out.usage.windows.map((w) => w.key), ['5h', '7d']);
   assert.equal(out.usage.windows[0].resetsAt, Date.parse('2026-08-13T16:00:00.000Z'));
+  assert.equal(out.usage.windows[1].percent, 100, 'rate-limited 是额度用尽，应按 100% 保留');
   assert.equal(parseOpenCodeUsage({ usage: {} }).code, 'empty');
   assert.equal(parseOpenCodeUsage({}).code, 'shape');
 });
 
-test('MiniMax 用量：取最紧窗口，百分比可换算', () => {
+test('MiniMax 用量：旧 remains 格式取最紧窗口，百分比可换算', () => {
   const body = {
     base_resp: { status_code: 0 },
     model_remains: [
@@ -453,7 +500,7 @@ test('MiniMax 用量：取最紧窗口，百分比可换算', () => {
   assert.equal(out.ok, true);
   assert.equal(out.usage.windows.length, 1);
   assert.equal(out.usage.windows[0].percent, 80, '取剩余最少（用得最多）的那条');
-  assert.equal(out.usage.windows[0].key, 'cycle');
+  assert.equal(out.usage.windows[0].key, '5h');
 
   // 只有总数与剩余数时按差值换算。
   const counts = parseMiniMaxRemains({
@@ -489,10 +536,55 @@ test('MiniMax 用量：区间 + 周窗口各取最紧的桶', () => {
   const out = parseMiniMaxRemains(body);
   assert.equal(out.ok, true);
   const byKey = Object.fromEntries(out.usage.windows.map((w) => [w.key, w]));
-  assert.equal(byKey.cycle.percent, 80, '区间窗口取两个桶里用得最多的');
-  assert.equal(byKey.cycle.resetsAt, 1790000001000);
+  assert.equal(byKey['5h'].percent, 80, '5 小时窗口取两个桶里用得最多的');
+  assert.equal(byKey['5h'].resetsAt, 1790000001000);
   assert.equal(byKey['7d'].percent, 60, '周窗口取两个桶里用得最多的（剩余 40 → 已用 60）');
   assert.equal(byKey['7d'].resetsAt, 1790500000000);
+});
+
+test('MiniMax 用量：现行 remains_percent 格式（已用百分比与状态码）', () => {
+  const out = parseMiniMaxRemains({
+    base_resp: { status_code: 0 },
+    model_remains: [
+      {
+        model_name: 'general',
+        current_interval_used_percent: '8%',
+        current_interval_total_percent: '100%',
+        current_interval_status: 1,
+        end_time: 1796731215319,
+        current_weekly_used_percent: '19%',
+        current_weekly_total_percent: '100%',
+        current_weekly_status: 1,
+        weekly_end_time: 1797274352477,
+      },
+      {
+        model_name: 'video',
+        current_interval_used_percent: '3%',
+        current_interval_status: 1,
+        end_time: 1796731215000,
+        current_weekly_used_percent: '90%',
+        current_weekly_status: 3,
+        weekly_end_time: 1797274352000,
+      },
+    ],
+  });
+  assert.equal(out.ok, true);
+  const byKey = Object.fromEntries(out.usage.windows.map((w) => [w.key, w]));
+  assert.equal(byKey['5h'].percent, 8, '多桶取已用最多的一条');
+  assert.equal(byKey['5h'].resetsAt, 1796731215319);
+  assert.equal(byKey['7d'].percent, 19, 'status=3（无此限制）的桶跳过');
+  assert.equal(byKey['7d'].resetsAt, 1797274352477);
+
+  const exhausted = parseMiniMaxRemains({
+    model_remains: [{ current_interval_used_percent: '8%', current_interval_status: 2 }],
+  });
+  assert.equal(exhausted.ok, true);
+  assert.equal(exhausted.usage.windows[0].percent, 100, 'status=2 表示已用尽');
+  assert.equal(
+    parseMiniMaxRemains({ model_remains: [{ current_interval_used_percent: '8%', current_interval_status: 3 }] }).code,
+    'empty',
+    '唯一窗口 status=3 时不画假数据',
+  );
 });
 
 test('Claude OAuth 用量：null 窗口跳过', () => {
@@ -563,6 +655,13 @@ test('Codex 用量：窗口 + credits.balance', () => {
   assert.equal(out.balance.total, 820.6969075);
   assert.equal(out.balance.currency, 'USD');
   assert.equal(out.usage.plan, 'plus');
+
+  // 部分账号的 credits.balance 带美元符号。
+  const dollar = parseCodexUsage({
+    rate_limit: { primary_window: { used_percent: 1 } },
+    credits: { has_credits: true, unlimited: false, balance: '$4.20' },
+  });
+  assert.equal(dollar.balance.total, 4.2);
 
   // 没有 credits 时 balance 为 null，窗口照常。
   const noCredits = parseCodexUsage({ rate_limit: { primary_window: { used_percent: 1 } } });
@@ -670,14 +769,92 @@ test('取数：MiMo 余额与 Token Plan 各走官方端点', async () => {
   assert.match(calls[1].url, /token-plan-cn\.xiaomimimo\.com\/v1\/platform\/token_plan$/);
 });
 
-test('取数：OpenCode 用量接口同时带 Authorization 与 x-api-key', async () => {
-  const { impl, calls } = stubFetch({ '/zen/go/v1/usage': { body: { usage: { rolling: { status: 'ok', percent: 4 } } } } });
+test('取数：OpenCode 用量走 canonical 端点并用 Bearer 鉴权', async () => {
+  const { impl, calls } = stubFetch({ '/inference/go/v1/usage': { body: { usage: { rolling: { status: 'ok', percent: 4 } } } } });
   const reader = makeAccountReader({ fetchImpl: impl });
   const out = await reader.read(accountCapabilityOf('opencode'), 'sk-test');
   assert.equal(out.ok, true);
   assert.equal(out.usage.windows[0].percent, 4);
+  assert.match(calls[0].url, /opencode\.ai\/inference\/go\/v1\/usage$/);
   assert.equal(calls[0].init.headers.Authorization, 'Bearer sk-test');
-  assert.equal(calls[0].init.headers['x-api-key'], 'sk-test');
+  assert.equal(calls[0].init.headers['x-api-key'], undefined, 'canonical 端点按官方文档只发 Bearer');
+});
+
+test('取数：OpenCode canonical 端点失败时回落旧 /zen/go/v1/usage（带 dual 鉴权）', async () => {
+  const { impl, calls } = stubFetch({
+    '/inference/go/v1/usage': { status: 404, body: {} },
+    '/zen/go/v1/usage': { body: { usage: { rolling: { status: 'ok', percent: 7 } } } },
+  });
+  const out = await makeAccountReader({ fetchImpl: impl }).read(accountCapabilityOf('opencode-go'), 'sk-legacy');
+  assert.equal(out.ok, true);
+  assert.equal(out.usage.windows[0].percent, 7);
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].url, /opencode\.ai\/zen\/go\/v1\/usage$/);
+  assert.equal(calls[1].init.headers.Authorization, 'Bearer sk-legacy');
+  assert.equal(calls[1].init.headers['x-api-key'], 'sk-legacy');
+});
+
+test('取数：MiniMax 先查 remains_percent，失败后回落旧 remains 端点', async () => {
+  const newBody = {
+    base_resp: { status_code: 0 },
+    model_remains: [
+      { model_name: 'general', current_interval_used_percent: '8%', current_interval_status: 1, end_time: 1796731215319 },
+    ],
+  };
+  const ok = stubFetch({ '/backend/account/token_plan/remains_percent': { body: newBody } });
+  const out = await makeAccountReader({ fetchImpl: ok.impl }).read(accountCapabilityOf('minimax'), 'sk-mm');
+  assert.equal(out.ok, true);
+  assert.deepEqual(out.usage.windows, [{ key: '5h', percent: 8, resetsAt: 1796731215319 }]);
+  assert.equal(ok.calls[0].url, 'https://api.minimax.io/backend/account/token_plan/remains_percent');
+  assert.equal(ok.calls[0].init.headers.Authorization, 'Bearer sk-mm');
+
+  const fallback = stubFetch({
+    '/backend/account/token_plan/remains_percent': { status: 404, body: {} },
+    '/v1/token_plan/remains': { body: { base_resp: { status_code: 0 }, model_remains: [{ current_interval_remaining_percent: 60 }] } },
+  });
+  const old = await makeAccountReader({ fetchImpl: fallback.impl }).read(accountCapabilityOf('minimax-cn'), 'sk-mm-cn');
+  assert.equal(old.ok, true);
+  assert.equal(old.usage.windows[0].percent, 40);
+  assert.equal(fallback.calls.length, 2);
+  assert.equal(fallback.calls[0].url, 'https://api.minimax.cn/backend/account/token_plan/remains_percent');
+  assert.equal(fallback.calls[1].url, 'https://api.minimaxi.com/v1/token_plan/remains');
+});
+
+test('取数：Kimi Coding 主域失败后回落国际站 api.kimi.ai', async () => {
+  const { impl, calls } = stubFetch({
+    'api.kimi.com': { status: 401, body: { error: { message: 'Invalid Authentication' } } },
+    'api.kimi.ai': {
+      body: {
+        usage: { limit: '100', remaining: '100', resetTime: '2026-12-28T07:15:12.241333Z' },
+        limits: [{ window: { duration: 300, timeUnit: 'TIME_UNIT_MINUTE' }, detail: { limit: '100', remaining: '50' } }],
+        usages: { limit_5h: { used_ratio: 0.5 }, limit_month_total: { used_ratio: 0.2 } },
+      },
+    },
+  });
+  const out = await makeAccountReader({ fetchImpl: impl }).read(accountCapabilityOf('kimi-coding'), 'sk-kimi');
+  assert.equal(out.ok, true);
+  assert.deepEqual(out.usage.windows.map((w) => w.key), ['5h', '30d']);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].url, 'https://api.kimi.com/coding/v1/usages');
+  assert.equal(calls[1].url, 'https://api.kimi.ai/coding/v1/usages');
+});
+
+test('取数：Z.ai 余额币种按 host 区分（国际站 USD / 国内站 CNY）', async () => {
+  const intl = stubFetch({ 'api.z.ai': { body: { success: true, data: { availableBalance: 12.5 } } } });
+  const outIntl = await makeAccountReader({ fetchImpl: intl.impl }).read(accountCapabilityOf('zai'), 'k');
+  assert.equal(outIntl.ok, true);
+  assert.equal(outIntl.balance.currency, 'USD');
+  assert.equal(outIntl.balance.total, 12.5);
+
+  const cn = stubFetch({
+    'api.z.ai': { status: 500, body: {} },
+    'open.bigmodel.cn': { body: { success: true, data: { availableBalance: 30 } } },
+  });
+  const outCn = await makeAccountReader({ fetchImpl: cn.impl }).read(accountCapabilityOf('zai'), 'k');
+  assert.equal(outCn.ok, true);
+  assert.equal(outCn.balance.currency, 'CNY');
+  assert.equal(outCn.balance.total, 30);
+  assert.equal(cn.calls.length, 2);
 });
 
 test('取数：GLM Coding Plan 个人套餐额度头是裸 Key（不加 Bearer），国内走 open.bigmodel.cn、海外走 api.z.ai', async () => {
@@ -795,7 +972,9 @@ test('取数：Claude 403 时回落最小推理请求读限流头', async () => 
   assert.equal(out.usage.windows[0].percent, 33);
   assert.equal(calls[1].init.method, 'POST', '兜底是一次推理请求');
   assert.equal(calls[1].init.headers['anthropic-beta'], 'oauth-2025-04-20');
-  assert.equal(JSON.parse(calls[1].init.body).max_tokens, 1);
+  const probeBody = JSON.parse(calls[1].init.body);
+  assert.equal(probeBody.max_tokens, 1);
+  assert.equal(probeBody.system, "You are Claude Code, Anthropic's official CLI for Claude.");
 });
 
 test('取数：Claude 401 且兜底也读不到时报令牌失效，不静默当成没有数据', async () => {

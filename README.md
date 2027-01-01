@@ -35,7 +35,7 @@ The matching is by DSH provider id. An unlisted route can be mapped to one of th
 | `deepseek-official`, `deepseek` | DeepSeek | balance | `DEEPSEEK_API_KEY` |
 | `deepseek-account` | DeepSeek Account | balance | DeepSeek sign-in grant |
 | `moonshotai` | Moonshot | balance | `MOONSHOTAI_API_KEY` / `MOONSHOT_API_KEY` |
-| `zai` | Z.ai (GLM) | balance | `ZAI_API_KEY` / `ZAI_CODING_CN_API_KEY` |
+| `zai` | Z.ai (GLM) | balance | `ZAI_API_KEY` |
 | `zai-coding-cn` | Z.ai Coding Plan (CN) | usage | `ZAI_CODING_CN_API_KEY` |
 | `zai-coding` | Z.ai Coding Plan | usage | `ZAI_CODING_API_KEY` / `ZAI_API_KEY` |
 | `openrouter` | OpenRouter | balance | `OPENROUTER_API_KEY` |
@@ -45,13 +45,13 @@ The matching is by DSH provider id. An unlisted route can be mapped to one of th
 | `opencode-go` | OpenCode Go | usage | `OPENCODE_GO_API_KEY` / `OPENCODE_API_KEY` |
 | `minimax` | MiniMax | usage | `MINIMAX_API_KEY` |
 | `minimax-cn` | MiniMax (CN) | usage | `MINIMAX_CN_API_KEY` / `MINIMAX_API_KEY` |
-| `mimo-token-plan` | MiMo Token Plan | usage | `MIMO_TOKEN_PLAN_API_KEY` (`tp-`) |
+| `mimo-token-plan` | MiMo Token Plan | usage | `MIMO_TOKEN_PLAN_API_KEY` (`tp-` / `ttp-`) |
 | `anthropic` | Claude Code | OAuth token | `DSH_USAGE_CLAUDE_OAUTH_TOKEN` |
 | `openai-codex` (`chatgpt-codex` alias) | OpenAI Codex | OAuth token | `DSH_USAGE_CODEX_OAUTH_TOKEN`, optional `DSH_USAGE_CODEX_ACCOUNT_ID` |
 
 ## Installation and usage
 
-**Step 1 — configure the provider's credential.** The plugin queries each provider with the key you already use for that provider: fill it on the **Models page in DSH**, or export it as an environment variable (`DEEPSEEK_API_KEY`, `MOONSHOTAI_API_KEY`, `ZAI_API_KEY`, `ZAI_CODING_CN_API_KEY`, `OPENROUTER_API_KEY`, `KIMI_CODING_API_KEY`, `OPENCODE_API_KEY`, `MINIMAX_API_KEY`, `MIMO_API_KEY`, `MIMO_TOKEN_PLAN_API_KEY`, …). MiMo's ordinary `sk-` key reads the pay-as-you-go balance; its `tp-` Token Plan key is separate and cannot read that balance, and the ordinary key cannot read Token Plan quota. The `deepseek-account` route is the exception: it needs no key — sign in to DeepSeek inside DSH and the card reads that account grant.
+**Step 1 — configure the provider's credential.** The plugin queries each provider with the key you already use for that provider: fill it on the **Models page in DSH**, or export it as an environment variable (`DEEPSEEK_API_KEY`, `MOONSHOTAI_API_KEY`, `ZAI_API_KEY`, `ZAI_CODING_CN_API_KEY`, `OPENROUTER_API_KEY`, `KIMI_CODING_API_KEY`, `OPENCODE_API_KEY`, `MINIMAX_API_KEY`, `MIMO_API_KEY`, `MIMO_TOKEN_PLAN_API_KEY`, …). MiMo's ordinary `sk-` key reads the pay-as-you-go balance; its `tp-` / `ttp-` Token Plan key is separate and cannot read that balance, and the ordinary key cannot read Token Plan quota. The `deepseek-account` route is the exception: it needs no key — sign in to DeepSeek inside DSH and the card reads that account grant.
 
 **Step 2 — install the plugin into the `web` profile:**
 

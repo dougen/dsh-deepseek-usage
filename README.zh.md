@@ -35,7 +35,7 @@ DSH 可以切换很多家模型提供商，但每家的账户状况藏在不同�
 | `deepseek-official`、`deepseek` | DeepSeek | 余额 | `DEEPSEEK_API_KEY` |
 | `deepseek-account` | DeepSeek Account | 余额 | DeepSeek 账号登录授权 |
 | `moonshotai` | Moonshot | 余额 | `MOONSHOTAI_API_KEY` / `MOONSHOT_API_KEY` |
-| `zai` | Z.ai (GLM) | 余额 | `ZAI_API_KEY` / `ZAI_CODING_CN_API_KEY` |
+| `zai` | Z.ai (GLM) | 余额 | `ZAI_API_KEY` |
 | `zai-coding-cn` | Z.ai Coding Plan (CN) | 用量 | `ZAI_CODING_CN_API_KEY` |
 | `zai-coding` | Z.ai Coding Plan | 用量 | `ZAI_CODING_API_KEY` / `ZAI_API_KEY` |
 | `openrouter` | OpenRouter | 余额 | `OPENROUTER_API_KEY` |
@@ -45,13 +45,13 @@ DSH 可以切换很多家模型提供商，但每家的账户状况藏在不同�
 | `opencode-go` | OpenCode Go | 用量 | `OPENCODE_GO_API_KEY` / `OPENCODE_API_KEY` |
 | `minimax` | MiniMax | 用量 | `MINIMAX_API_KEY` |
 | `minimax-cn` | MiniMax (CN) | 用量 | `MINIMAX_CN_API_KEY` / `MINIMAX_API_KEY` |
-| `mimo-token-plan` | MiMo Token Plan | 用量 | `MIMO_TOKEN_PLAN_API_KEY`（`tp-`） |
+| `mimo-token-plan` | MiMo Token Plan | 用量 | `MIMO_TOKEN_PLAN_API_KEY`（`tp-` / `ttp-`） |
 | `anthropic` | Claude Code | OAuth 令牌 | `DSH_USAGE_CLAUDE_OAUTH_TOKEN` |
 | `openai-codex`（别名 `chatgpt-codex`） | OpenAI Codex | OAuth 令牌 | `DSH_USAGE_CODEX_OAUTH_TOKEN`，可选 `DSH_USAGE_CODEX_ACCOUNT_ID` |
 
 ## 如何安装和使用
 
-**第 1 步——配置提供商的凭据。** 插件用你给该提供商配的那把 Key 查询：在 DSH 设置的**模型页**填好，或导出为环境变量（`DEEPSEEK_API_KEY`、`MOONSHOTAI_API_KEY`、`ZAI_API_KEY`、`ZAI_CODING_CN_API_KEY`、`OPENROUTER_API_KEY`、`KIMI_CODING_API_KEY`、`OPENCODE_API_KEY`、`MINIMAX_API_KEY`、`MIMO_API_KEY`、`MIMO_TOKEN_PLAN_API_KEY` 等）。MiMo 的普通 `sk-` Key 只读按量余额；Token Plan 专属 `tp-` Key 与它不互通，普通 Key 也读不到套餐额度。`deepseek-account` 是例外：它不需要密钥——在 DSH 里登录 DeepSeek 账号即可，卡片读的是登录留下的授权。
+**第 1 步——配置提供商的凭据。** 插件用你给该提供商配的那把 Key 查询：在 DSH 设置的**模型页**填好，或导出为环境变量（`DEEPSEEK_API_KEY`、`MOONSHOTAI_API_KEY`、`ZAI_API_KEY`、`ZAI_CODING_CN_API_KEY`、`OPENROUTER_API_KEY`、`KIMI_CODING_API_KEY`、`OPENCODE_API_KEY`、`MINIMAX_API_KEY`、`MIMO_API_KEY`、`MIMO_TOKEN_PLAN_API_KEY` 等）。MiMo 的普通 `sk-` Key 只读按量余额；Token Plan 专属 `tp-` / `ttp-` Key 与它不互通，普通 Key 也读不到套餐额度。`deepseek-account` 是例外：它不需要密钥——在 DSH 里登录 DeepSeek 账号即可，卡片读的是登录留下的授权。
 
 **第 2 步——把插件装进 `web` profile：**
 

@@ -17,7 +17,9 @@ test('只有官方路由上的官方模型计价', () => {
   const cases = [
     ['deepseek-flash', 'deepseek-official', true],
     ['deepseek-v4-pro', 'deepseek-official', true],
-    ['deepseek-chat', 'deepseek-account', true],
+    // 官方已于 2026-07-24 停用 chat / reasoner，价格表不再保留这两个模型。
+    ['deepseek-chat', 'deepseek-account', false],
+    ['deepseek-reasoner', 'deepseek-official', false],
     ['deepseek-v4-flash', 'deepseek-official', true], // 旧名别名
     ['deepseek-v4-flash-vision-exp', 'deepseek-official', true],
     // 第三方路由上的同名模型：按各自规则扣费，官方表不成立
@@ -224,6 +226,50 @@ test('非 DeepSeek provider：命中按量计费表才计价，币种跟表走�
   assert.equal(minimaxCn.input, 1);
 });
 
+test('2027-01-01 价格快照：各家的新模型、新价格与 Kimi cache write', () => {
+  const kimiFlash = unitAt('kimi-k3.2-flash', at(PEAK), 'moonshotai');
+  assert.equal(kimiFlash.known, true);
+  assert.equal(kimiFlash.currency, 'USD');
+  assert.equal(kimiFlash.input, 0.3);
+  assert.equal(kimiFlash.cacheRead, 0.006);
+  assert.equal(kimiFlash.cacheWrite, 0.3, 'K3 系列按 5 分钟档计 cache write');
+  assert.equal(kimiFlash.output, 1.2);
+  assert.equal(unitAt('kimi-k3.1-pro', at(PEAK), 'moonshotai').cacheWrite, 2);
+  assert.equal(unitAt('kimi-k3', at(PEAK), 'moonshotai').cacheWrite, 3);
+
+  const glm = unitAt('glm-5.4', at(PEAK), 'zai');
+  assert.equal(glm.known, true);
+  assert.equal(glm.input, 1.4);
+  assert.equal(glm.cacheRead, 0.26);
+  assert.equal(glm.output, 4.4);
+  const ocr = unitAt('glm-ocr', at(PEAK), 'zai');
+  assert.equal(ocr.known, true);
+  assert.equal(ocr.cacheRead, null, '没有缓存价时是 null，不是 0');
+  assert.equal(ocr.input, 0.03);
+
+  const m4 = unitAt('minimax-m4', at(PEAK), 'minimax');
+  assert.equal(m4.currency, 'USD');
+  assert.equal(m4.input, 0.8);
+  assert.equal(m4.cacheRead, 0.05);
+  assert.equal(m4.output, 3.1);
+  const m4High = unitAt('minimax-m4-highspeed', at(PEAK), 'minimax');
+  assert.equal(m4High.input, 1.6);
+  assert.equal(m4High.output, 6.2);
+  const m4Cn = unitAt('minimax-m4', at(PEAK), 'minimax-cn');
+  assert.equal(m4Cn.currency, 'CNY');
+  assert.equal(m4Cn.input, 5);
+  assert.equal(m4Cn.cacheRead, 0.3);
+  assert.equal(m4Cn.output, 20);
+  const m4HighCn = unitAt('minimax-m4-highspeed', at(PEAK), 'minimax-cn');
+  assert.equal(m4HighCn.input, 10);
+  assert.equal(m4HighCn.output, 40);
+
+  const deepseek = unitAt('deepseek-flash', at(PEAK), 'deepseek-official');
+  assert.equal(deepseek.input, 2);
+  assert.equal(deepseek.cacheRead, 0.04);
+  assert.equal(deepseek.output, 8);
+});
+
 test('价格表外的模型与 provider 不猜价格', () => {
   assert.equal(unitAt('glm-9', at(PEAK), 'zai').known, false);
   assert.equal(unitAt('glm-4.6', at(PEAK), 'unknown-provider').known, false);
@@ -235,7 +281,7 @@ test('价格表外的模型与 provider 不猜价格', () => {
 });
 
 test('有分时段计费的模型：按区间取价并给出下一次切换（OpenRouter 上的 DeepSeek）', () => {
-  const id = 'deepseek/deepseek-v4.1-flash-1017';
+  const id = 'deepseek/deepseek-v4.1-flash-1214';
   // 工作日 10:00（北京时间）= UTC 02:00，OpenRouter 的贵的一侧。
   const peak = unitAt(id, at('2026-10-22T10:00:00+08:00'), 'openrouter');
   assert.equal(peak.window, 'peak');
@@ -258,7 +304,7 @@ test('有分时段计费的模型：按区间取价并给出下一次切换（Op
 });
 
 test('网关的分时段没有法定节假日概念：国庆工作日照样按贵的一侧', () => {
-  const id = 'deepseek/deepseek-v4.1-flash-1017';
+  const id = 'deepseek/deepseek-v4.1-flash-1214';
   const day = at('2026-10-01T10:00:00+08:00'); // 周四，国庆
   const viaGateway = unitAt(id, day, 'openrouter');
   assert.equal(viaGateway.window, 'peak', 'OpenRouter 的时段只看 UTC 星期，不认中国节假日');
@@ -267,4 +313,34 @@ test('网关的分时段没有法定节假日概念：国庆工作日照样按�
   const official = unitAt('deepseek-flash', day, 'deepseek-official');
   assert.equal(official.window, 'idle');
   assert.equal(official.input, 1);
+});
+
+test('OpenRouter 模型 id 用官方全名，分时价格随模型而不是整张表', () => {
+  const flat = unitAt('deepseek/deepseek-v4.1-flash-1017', at(PEAK), 'openrouter');
+  assert.equal(flat.known, true);
+  assert.equal(flat.input, 0.04);
+  assert.equal(flat.cacheRead, 0.0111);
+  assert.equal(flat.output, 0.3);
+  assert.equal(flat.window, null, '1017 当前没有分时 overrides');
+
+  const glm = unitAt('z-ai/glm-4.6', at(PEAK), 'openrouter');
+  assert.equal(glm.known, true);
+  assert.equal(glm.input, 0.5);
+  assert.equal(glm.cacheRead, 0.1);
+  assert.equal(glm.output, 2);
+  assert.equal(unitAt('glm-4.6', at(PEAK), 'openrouter').known, false, '缺作者前缀的旧键不再命中');
+  assert.equal(unitAt('anthropic/claude-sonnet-5.5', at(PEAK), 'openrouter').known, true);
+
+  // MiniMax M3.1 Flash 自带分时：北京 09:00–23:00 全价，23:00–次日 09:00 半价，每天生效。
+  const full = unitAt('minimax/minimax-m3.1-flash', at('2027-01-05T10:00:00+08:00'), 'openrouter');
+  assert.equal(full.window, 'peak');
+  assert.equal(full.input, 0.15);
+  assert.equal(full.cacheRead, 0.015);
+  assert.equal(full.output, 0.6);
+  const half = unitAt('minimax/minimax-m3.1-flash', at('2027-01-03T23:30:00+08:00'), 'openrouter');
+  assert.equal(half.window, 'idle');
+  assert.equal(half.input, 0.075);
+  assert.equal(half.cacheRead, 0.0075);
+  assert.equal(half.output, 0.3);
+  assert.equal(new Date(half.next.at).toISOString(), '2027-01-04T01:00:00.000Z', '次日 09:00 回到全价');
 });
