@@ -94,6 +94,52 @@ test('周末与法定节假日恒为空闲', () => {
   assert.equal(isPeak(at('2026-02-16T10:00:00+08:00')), false, '春节');
 });
 
+test('2027 年法定节假日为全天候空闲，调休上班的周末仍按周末空闲', () => {
+  const holidays = [
+    ['2027-01-01T10:00:00+08:00', '元旦'],
+    ['2027-02-05T10:00:00+08:00', '春节首日'],
+    ['2027-02-13T10:00:00+08:00', '春节末日'],
+    ['2027-04-05T10:00:00+08:00', '清明节'],
+    ['2027-05-05T10:00:00+08:00', '劳动节'],
+    ['2027-06-09T10:00:00+08:00', '端午节'],
+    ['2027-09-15T10:00:00+08:00', '中秋节'],
+    ['2027-10-01T10:00:00+08:00', '国庆节'],
+    ['2027-10-07T10:00:00+08:00', '国庆节末日'],
+    ['2027-01-31T10:00:00+08:00', '春节调休上班的周日'],
+    ['2027-02-14T10:00:00+08:00', '春节调休上班的周日'],
+    ['2027-05-08T10:00:00+08:00', '劳动节调休上班的周六'],
+    ['2027-09-26T10:00:00+08:00', '国庆节调休上班的周日'],
+    ['2027-10-09T10:00:00+08:00', '国庆节调休上班的周六'],
+  ];
+  for (const [iso, label] of holidays) assert.equal(isPeak(at(iso)), false, label);
+
+  const workdays = [
+    ['2027-01-04T10:00:00+08:00', '元旦后首个工作日'],
+    ['2027-02-15T10:00:00+08:00', '春节后首个工作日'],
+    ['2027-04-06T10:00:00+08:00', '清明节后首个工作日'],
+    ['2027-05-06T10:00:00+08:00', '劳动节后首个工作日'],
+    ['2027-06-10T10:00:00+08:00', '端午节后首个工作日'],
+    ['2027-09-16T10:00:00+08:00', '中秋节后首个工作日'],
+    ['2027-10-08T10:00:00+08:00', '国庆节后首个工作日'],
+  ];
+  for (const [iso, label] of workdays) assert.equal(isPeak(at(iso)), true, label);
+
+  const flash = unitAt('deepseek-flash', at('2027-06-09T10:00:00+08:00'), 'deepseek-official');
+  assert.equal(flash.window, 'idle');
+  assert.equal(flash.input, 1);
+  assert.equal(flash.output, 4);
+  const pro = unitAt('deepseek-v4-pro', at('2027-02-08T10:00:00+08:00'), 'deepseek-official');
+  assert.equal(pro.window, 'idle');
+  assert.equal(pro.input, 4.5);
+  assert.equal(pro.output, 13.5);
+});
+
+test('春节长假后的首次切换落在节后首个工作日 09:00', () => {
+  const n = nextChange(at('2027-02-04T18:00:00+08:00'));
+  assert.equal(n.peak, true);
+  assert.equal(new Date(n.at).toISOString(), '2027-02-15T01:00:00.000Z');
+});
+
 test('倒计时落在精确的整点边界上', () => {
   const n = nextChange(at('2026-10-22T11:00:00+08:00'));
   assert.equal(new Date(n.at).toISOString(), '2026-10-22T04:00:00.000Z', '12:00 切出高峰');
@@ -129,8 +175,9 @@ test('找不到切换点时 at 为 null（调用方据此显示占位符）', ()
 
 test('放假日期表的覆盖年份是显式声明的', () => {
   assert.equal(hasHolidayCoverage(at('2026-10-22T10:00:00+08:00')), true);
-  assert.equal(hasHolidayCoverage(at('2027-06-01T10:00:00+08:00')), false);
-  assert.equal(HOLIDAY_TABLE_THROUGH_YEAR, 2026);
+  assert.equal(hasHolidayCoverage(at('2027-10-08T10:00:00+08:00')), true);
+  assert.equal(hasHolidayCoverage(at('2028-01-01T10:00:00+08:00')), false);
+  assert.equal(HOLIDAY_TABLE_THROUGH_YEAR, 2027);
 });
 
 test('放假日期表里的非法日期被跳过，不得滚动到别的日子', () => {

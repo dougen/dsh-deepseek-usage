@@ -85,6 +85,16 @@ test('峰谷：法定节假日与周末空闲，工作日高峰', () => {
   assert.equal(I.isPeak(at('2026-10-11T10:00:00+08:00'), days), false, '周日');
 });
 
+test('内置镜像表覆盖 2027 年节假日', () => {
+  assert.equal(I.isPeak(at('2027-02-08T10:00:00+08:00')), false, '春节');
+  assert.equal(I.isPeak(at('2027-06-09T10:00:00+08:00')), false, '端午');
+  assert.equal(I.isPeak(at('2027-09-15T10:00:00+08:00')), false, '中秋');
+  assert.equal(I.isPeak(at('2027-10-04T10:00:00+08:00')), false, '国庆');
+  assert.equal(I.isPeak(at('2027-10-08T10:00:00+08:00')), true, '国庆后首个工作日');
+  const n = I.nextChange(at('2027-02-04T18:00:00+08:00'));
+  assert.equal(new Date(n.at).toISOString(), '2027-02-15T01:00:00.000Z', '春节后首个工作日 09:00');
+});
+
 test('峰谷窗口按北京时间判定', () => {
   const days = I.expandHolidayRanges([]);
   const day = (hhmm) => at(`2026-10-22T${hhmm}:00+08:00`);

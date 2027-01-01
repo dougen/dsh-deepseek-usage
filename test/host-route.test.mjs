@@ -528,14 +528,15 @@ test('放假日期表过期时宿主会告警（每天一次）', async () => {
   ctx.logger = { warn: (m) => warnings.push(String(m)) };
   apply(ctx);
 
-  // 表覆盖当年时不该告警。
-  await call(routes.get('/api/deepseek-usage'), makeReq({ host: '127.0.0.1:64452' }));
-  assert.equal(warnings.filter((w) => w.includes('放假日期表未覆盖')).length, 0, '表覆盖当年时不应告警');
-
-  // 把时钟拨到 2027：表还没覆盖那一年，必须告警，且文案要指出该改哪个常量。
   const realNow = Date.now;
-  Date.now = () => realNow.call(Date) + 400 * 86400000; // 往后推 400 天
   try {
+    // 表覆盖当年时不该告警。
+    Date.now = () => Date.parse('2027-10-08T10:00:00+08:00');
+    await call(routes.get('/api/deepseek-usage'), makeReq({ host: '127.0.0.1:64452' }));
+    assert.equal(warnings.filter((w) => w.includes('放假日期表未覆盖')).length, 0, '表覆盖当年时不应告警');
+
+    // 把时钟拨到 2028：表还没覆盖那一年，必须告警，且文案要指出该改哪个常量。
+    Date.now = () => Date.parse('2028-01-03T10:00:00+08:00');
     await call(routes.get('/api/deepseek-usage'), makeReq({ host: '127.0.0.1:64452' }));
     const warns = warnings.filter((w) => w.includes('放假日期表未覆盖'));
     assert.equal(warns.length, 1, '表未覆盖当年时必须告警一次');
@@ -672,6 +673,11 @@ test('假期路由也只接受本机来源', async () => {
   const ok = await call(route, makeReq({ host: '127.0.0.1:64452' }, '/api/deepseek-usage/holidays'));
   assert.equal(ok.status, 200);
   assert.ok(Array.isArray(ok.body.ranges));
+  assert.deepEqual(
+    ok.body.ranges.find(([from, to]) => from === '2027-02-05' && to === '2027-02-13'),
+    ['2027-02-05', '2027-02-13'],
+    '假期表应包含 2027 年春节',
+  );
   const denied = await call(route, makeReq({ host: 'evil.example' }, '/api/deepseek-usage/holidays'));
   assert.equal(denied.status, 403);
 });
