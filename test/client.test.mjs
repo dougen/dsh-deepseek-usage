@@ -132,6 +132,14 @@ test('余额形态：币种符号 + 金额', () => {
   assert.equal(usd.value, '49.59');
 });
 
+test('账户额度不套用人民币符号，较小的正数也不能显示为零', () => {
+  for (const [total, value] of [[0, '0'], [0.001, '0.001'], [null, '—']]) {
+    const lead = I.accountLead('balance', { balance: { total, currency: 'credits' } }, t);
+    assert.equal(lead.symbol, 'currency.credits');
+    assert.equal(lead.value, value);
+  }
+});
+
 test('订阅用量形态：取最紧窗口的百分比', () => {
   const account = {
     usage: {

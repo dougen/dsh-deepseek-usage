@@ -738,6 +738,43 @@ test('取数：Moonshot 国际站失败后回落国内站，币种按 host 补',
   assert.equal(calls.length, 2, '第一个 host 失败后应尝试第二个');
 });
 
+test('Infron 只读账户额度，保留零值，不返回账户名称', async () => {
+  const entry = accountCapabilityOf('infron');
+  assert.deepEqual(candidateRefsOf('infron'), ['INFRON_API_KEY']);
+  const url = 'https://api.onerouter.pro/v1/balance';
+  for (const total of [0, 0.001, 42.75]) {
+    const { impl, calls } = stubFetch({
+      [url]: { body: { credit_balance: total, account_name: 'private-name' } },
+    });
+    const result = await makeAccountReader({ fetchImpl: impl }).read(entry, 'fixture-key');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, url);
+    assert.equal(calls[0].init.method, 'GET');
+    assert.equal(calls[0].init.headers.Authorization, 'Bearer fixture-key');
+    assert.equal(calls[0].init.redirect, 'error');
+    assert.deepEqual(result, {
+      ok: true, balance: { total, currency: 'credits', isAvailable: true }, usage: null,
+    });
+  }
+});
+
+test('Infron 不把缺少额度、无效数值和鉴权失败误报为零', async () => {
+  const entry = accountCapabilityOf('infron');
+  for (const route of [
+    { body: {} }, { body: { credit_balance: null } }, { body: { credit_balance: '' } },
+    { body: { credit_balance: false } }, { body: { credit_balance: '0' } },
+    { status: 401, body: { account_name: 'private-name', credit_balance: 0 } },
+    { status: 403, body: { error: 'private-name' } },
+  ]) {
+    const { impl, calls } = stubFetch({ '/v1/balance': route });
+    const result = await makeAccountReader({ fetchImpl: impl }).read(entry, 'fixture-key');
+    assert.equal(result.ok, false);
+    assert.equal(result.balance, null);
+    assert.equal(calls.length, 1);
+    assert.doesNotMatch(JSON.stringify(result), /private-name|fixture-key/);
+  }
+});
+
 test('取数：OpenRouter 单 Key 无限额时回落总余额', async () => {
   const { impl, calls } = stubFetch({
     '/api/v1/key': { body: { data: { limit: null, limit_remaining: null } } },
