@@ -22,7 +22,7 @@ A **DeepSeek Harness (DSH)** sidebar plugin that shows, right in the DSH main wi
 DSH lets you switch between many model providers, but each provider hides its account status on a different website. This plugin resolves the provider behind the model you have selected in DSH and puts a live status card for that account at the bottom of the sidebar:
 
 - **Account reading.** Two forms, depending on what the provider offers:
-  - *Balance providers* (DeepSeek, Moonshot / Kimi, Z.ai, OpenRouter, MiMo) publish the account balance, so the card shows it with its currency symbol (`¥` / `$`).
+  - *Balance providers* (DeepSeek, Moonshot / Kimi, Z.ai, OpenRouter, MiMo) publish the account balance, so the card shows it with its currency symbol (`¥` / `$`). Infron reports account credits. A zero balance is valid. A missing or invalid balance displays as unavailable.
   - *Subscription providers* (Kimi For Coding, OpenCode, MiniMax, MiMo Token Plan, Z.ai GLM Coding Plan, Claude Code, OpenAI Codex) publish no balance, only usage windows. The card draws one gauge per window — 5-hour, weekly, monthly, whatever the endpoint returns — and shows how much of each quota remains, turning red once 80% is used. GLM Coding Plan's monthly MCP / tool-call quota is its own window (counted in calls, not tokens).
   - The card always follows the selected model, so switching provider switches the reading; no per-provider setup beyond the credential.
 - **Unit prices of the current model.** The card lists input, input-cache and output prices for the billing period in effect right now, in the provider's own currency. When a provider bills by time of day — DeepSeek's official peak / off-peak schedule (Mon–Fri 09:00–12:00 and 14:00–18:00 Beijing time is peak, evenings, weekends and holidays are off-peak) or OpenRouter's time-of-day pricing — an orange / green dot marks which window is active, and hovering it shows the time left until the next switch.
@@ -39,6 +39,7 @@ The matching is by DSH provider id. An unlisted route can be mapped to one of th
 | `zai-coding-cn` | Z.ai Coding Plan (CN) | usage | `ZAI_CODING_CN_API_KEY` |
 | `zai-coding` | Z.ai Coding Plan | usage | `ZAI_CODING_API_KEY` / `ZAI_API_KEY` |
 | `openrouter` | OpenRouter | balance | `OPENROUTER_API_KEY` |
+| `infron` | Infron | [account credits](https://infron.ai/docs/billing-apis/credits/get-remaining-credits) | `INFRON_API_KEY` |
 | `mimo` | MiMo | balance | `MIMO_API_KEY` (`sk-`) |
 | `kimi-coding` | Kimi For Coding | usage | `KIMI_CODING_API_KEY` / `KIMI_API_KEY` |
 | `opencode` | OpenCode | usage | `OPENCODE_API_KEY` |
@@ -49,9 +50,11 @@ The matching is by DSH provider id. An unlisted route can be mapped to one of th
 | `anthropic` | Claude Code | OAuth token | `DSH_USAGE_CLAUDE_OAUTH_TOKEN` |
 | `openai-codex` (`chatgpt-codex` alias) | OpenAI Codex | OAuth token | `DSH_USAGE_CODEX_OAUTH_TOKEN`, optional `DSH_USAGE_CODEX_ACCOUNT_ID` |
 
+For Infron, use the inference API key for the selected account. The plugin reads `credit_balance` from `https://api.onerouter.pro/v1/balance`. It discards the account name and does not infer model prices from the balance.
+
 ## Installation and usage
 
-**Step 1 — configure the provider's credential.** The plugin queries each provider with the key you already use for that provider: fill it on the **Models page in DSH**, or export it as an environment variable (`DEEPSEEK_API_KEY`, `MOONSHOTAI_API_KEY`, `ZAI_API_KEY`, `ZAI_CODING_CN_API_KEY`, `OPENROUTER_API_KEY`, `KIMI_CODING_API_KEY`, `OPENCODE_API_KEY`, `MINIMAX_API_KEY`, `MIMO_API_KEY`, `MIMO_TOKEN_PLAN_API_KEY`, …). MiMo's ordinary `sk-` key reads the pay-as-you-go balance; its `tp-` / `ttp-` Token Plan key is separate and cannot read that balance, and the ordinary key cannot read Token Plan quota. The `deepseek-account` route is the exception: it needs no key — sign in to DeepSeek inside DSH and the card reads that account grant.
+**Step 1 — configure the provider's credential.** The plugin queries each provider with the key you already use for that provider: fill it on the **Models page in DSH**, or export it as an environment variable (`DEEPSEEK_API_KEY`, `MOONSHOTAI_API_KEY`, `ZAI_API_KEY`, `ZAI_CODING_CN_API_KEY`, `OPENROUTER_API_KEY`, `INFRON_API_KEY`, `KIMI_CODING_API_KEY`, `OPENCODE_API_KEY`, `MINIMAX_API_KEY`, `MIMO_API_KEY`, `MIMO_TOKEN_PLAN_API_KEY`, …). MiMo's ordinary `sk-` key reads the pay-as-you-go balance; its `tp-` / `ttp-` Token Plan key is separate and cannot read that balance, and the ordinary key cannot read Token Plan quota. The `deepseek-account` route is the exception: it needs no key — sign in to DeepSeek inside DSH and the card reads that account grant.
 
 **Step 2 — install the plugin into the `web` profile:**
 

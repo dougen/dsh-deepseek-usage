@@ -684,6 +684,63 @@ test('假期路由也只接受本机来源', async () => {
 
 // ---- 多提供商账户 ---------------------------------------------------------
 
+test('Infron 使用独立凭据，返回额度但不泄露账户名或推断模型单价', async () => {
+  resetFetch();
+  const request = () => makeReq({ host: '127.0.0.1:64452' });
+  const opts = { provider: 'infron', model: 'openai/gpt-4o-mini' };
+  const missing = makeCtx({ ...opts, refs: { DEEPSEEK_API_KEY: 'unused' } });
+  apply(missing.ctx);
+  const unavailable = await call(missing.routes.get('/api/deepseek-usage'), request());
+  assert.equal(unavailable.body.balance.total, null);
+  assert.equal(unavailable.body.balance.currency, 'credits');
+  assert.match(unavailable.body.errors.join(' '), /INFRON_API_KEY/);
+  assert.equal(upstreamCalls.length, 0);
+
+  const url = 'https://api.onerouter.pro/v1/balance';
+  fetchRoutes = {
+    [url]: new Response(JSON.stringify({ credit_balance: 0, account_name: 'private-name' })),
+  };
+  const { ctx, routes } = makeCtx({ ...opts, refs: { INFRON_API_KEY: 'infron-fixture' } });
+  apply(ctx);
+  const res = await call(routes.get('/api/deepseek-usage'), request());
+  assert.deepEqual(upstreamCalls, [url]);
+  assert.equal(res.body.provider.kind, 'balance');
+  assert.equal(res.body.balance.total, 0);
+  assert.equal(res.body.balance.currency, 'credits');
+  assert.equal(res.body.tier.known, false);
+  assert.deepEqual(res.body.errors, []);
+  assert.doesNotMatch(JSON.stringify(res.body), /private-name|infron-fixture/);
+});
+
+test('Infron 自定义路由只用指定凭据，保留路由 id 和额度精度', async () => {
+  resetFetch();
+  const url = 'https://api.onerouter.pro/v1/balance';
+  let authorization;
+  fetchRoutes = {
+    [url]: (_, init) => {
+      authorization = init.headers.Authorization;
+      return new Response(JSON.stringify({ credit_balance: 12.125 }));
+    },
+  };
+  const { ctx, routes } = makeCtx({
+    provider: 'my-infron-route',
+    model: 'deepseek/deepseek-v4-flash',
+    refs: { CUSTOM_INFRON_API_KEY: 'custom-fixture', INFRON_API_KEY: 'unused' },
+  });
+  apply(ctx, {
+    providerAliases: [{ provider: 'my-infron-route', capability: 'infron', refs: ['CUSTOM_INFRON_API_KEY'] }],
+  });
+  const res = await call(routes.get('/api/deepseek-usage'), makeReq({ host: '127.0.0.1:64452' }));
+  assert.deepEqual(upstreamCalls, [url]);
+  assert.equal(authorization, 'Bearer custom-fixture');
+  assert.equal(res.body.provider.id, 'my-infron-route');
+  assert.equal(res.body.provider.via, 'alias');
+  assert.equal(res.body.balance.total, 12.125);
+  assert.equal(res.body.balance.currency, 'credits');
+  assert.equal(res.body.tier.known, false);
+  assert.deepEqual(res.body.errors, []);
+});
+
 test('当前 provider 是 moonshotai 时返回 moonshot 余额，不是 DeepSeek 的', async () => {
   resetFetch();
   fetchRoutes = {
